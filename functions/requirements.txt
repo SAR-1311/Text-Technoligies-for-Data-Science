@@ -1,2 +1,4 @@
 firebase-functions
 firebase-admin
+praw
+google-generativeai

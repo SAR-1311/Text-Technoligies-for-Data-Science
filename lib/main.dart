@@ -39,7 +39,8 @@ class _MyHomePageState extends State<MyHomePage> {
 
   Future<void> _callFunction() async {
     try {
-      final function = FirebaseFunctions.instance.httpsCallable('on_call_example');
+      final function = FirebaseFunctions.instanceFor(region: "europewest")
+      .httpsCallable('get_dreams');
       final result = await function.call();
       setState(() {
         _response = result.data['message'];
