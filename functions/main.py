@@ -15,16 +15,16 @@ def get_dreams(req: https_fn.CallableRequest):
     """
 
     reddit = praw.Reddit(
-        client_id="n9pJBYrefEhUn3qkOD2oHQ",
-        client_secret="Mi-PdkWlv561rA7l6IxhvE-dHw252w",
-        user_agent="Firebase-PRAW-scraper by u/your_username"
+        client_id='MKu1HwTXIGSooUuXaOrzIQ',
+        client_secret='sMSkoJf9JM_XON77U-ppAgpb4A-KiA',
+        user_agent='reddit_fetcher:v1.0 (by u/Informal-Muffin5689)'
     )
 
     dreams_list = []
     try:
         subreddit = reddit.subreddit("dreams")
 
-        for submission in subreddit.hot(limit=3):
+        for submission in subreddit.hot(limit=1):
 
             title = submission.title
             selftext = submission.selftext
@@ -44,5 +44,8 @@ def get_dreams(req: https_fn.CallableRequest):
         return {"dreams": dreams_list}
 
     except Exception as e:
+
+        print("Error occurred:", e)
+
         # Callable functions must return JSON-serialisable dicts
         return {"error": f"An error occurred: {e}"}

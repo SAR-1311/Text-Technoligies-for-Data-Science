@@ -3,7 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'dream.dart';
 
 class DreamsView extends StatefulWidget {
-  const DreamsView({Key? key}) : super(key: key);
+  const DreamsView({super.key});
 
   @override
   State<DreamsView> createState() => _DreamsViewState();
@@ -14,6 +14,10 @@ class _DreamsViewState extends State<DreamsView> {
   List<Dream> _dreams = [];
 
   Future<void> _getDreams() async {
+    if (_isLoading) {
+      return;
+    }
+
     setState(() {
       _isLoading = true;
     });
