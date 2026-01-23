@@ -1,4 +1,4 @@
-from google import genai
+import google.genai as genai
 
 # Configure the client (use environment variable in production)
 client = genai.Client(api_key="AIzaSyB5PizbavKkpBiIc-mpczvmKkKV2PgbFcg")
@@ -23,7 +23,7 @@ Has this ever happened to you? Feeling like you lost someone who never really ex
 # Generate text
 response = client.models.generate_content(
     model="gemini-2.0-flash",
-    contents="Psychoanalyse this dream: {}".format(dream)
+    contents="Psychoanalyse t dream: {}".format(dream)
 )
 
 print(response.text)
