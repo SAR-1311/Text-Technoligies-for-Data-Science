@@ -1,28 +1,44 @@
 {
-  "flutter": {
-    "platforms": {
-      "dart": {
-        "lib/firebase_options.dart": {
-          "projectId": "dreamscape-f5bcc",
-          "configurations": {
-            "web": "1:389379837717:web:959df3e430f831fba3e31c"
-          }
-        }
-      }
-    }
-  },
   "hosting": {
     "public": "build/web",
     "ignore": [
       "firebase.json",
       "**/.*",
       "**/node_modules/**"
-    ],
-    "rewrites": [
-      {
-        "source": "**",
-        "destination": "/index.html"
-      }
     ]
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "ignore": [
+        "venv",
+        ".git",
+        "**/node_modules/**",
+        "**/__pycache__/**"
+      ],
+      "runtime": "python311"
+    }
+  ],
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "dreamscape-f5bcc",
+          "appId": "1:1008341513143:android:e14b553e1644e54a9f99f2",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "dreamscape-f5bcc",
+          "configurations": {
+            "android": "1:1008341513143:android:e14b553e1644e54a9f99f2",
+            "ios": "1:1008341513143:ios:35c9115b0785c6a19f99f2",
+            "web": "1:1008341513143:web:7531c62f2c81ac339f99f2"
+          }
+        }
+      }
+    }
   }
 }
