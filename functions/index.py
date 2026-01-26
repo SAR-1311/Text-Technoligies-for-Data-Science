@@ -5,11 +5,11 @@ _index_checked = {}
 def ensure_fulltext_index(conn):
     conn_id = id(conn)
     if conn_id in _index_checked:
-        return _index_checked[conn_id]
+        return False
 
     cur = conn.cursor()
     try:
-        # Correct PostgreSQL index check
+        # Correct: check pg_indexes (all lowercase)
         cur.execute("""
             SELECT 1
             FROM pg_indexes
@@ -17,14 +17,15 @@ def ensure_fulltext_index(conn):
               AND indexname = 'idx_dreamscape_fulltext'
             LIMIT 1;
         """)
+        exists = cur.fetchone() is not None
 
-        if cur.fetchone():
-            _index_checked[conn_id] = False
+        if exists:
+            _index_checked[conn_id] = True
             return False
 
-        print("Building full-text index for first time...")
+        print("Building full-text index for the first time...")
 
-        # Add column only if missing
+        # Ensure column exists
         cur.execute("""
             DO $$
             BEGIN
@@ -38,19 +39,20 @@ def ensure_fulltext_index(conn):
             END$$;
         """)
 
-        # Populate column
+        # Populate column JUST ONCE
         cur.execute("""
             UPDATE dreamscape
-            SET text_tokens = to_tsvector('english', COALESCE(text, ''));
+            SET text_tokens = to_tsvector('english', COALESCE(text, ''))
+            WHERE text_tokens IS NULL OR text_tokens = '';
         """)
 
-        # Create index
+        # Create index once
         cur.execute("""
-            CREATE INDEX IF NOT EXISTS idx_dreamscape_fulltext
+            CREATE INDEX idx_dreamscape_fulltext
             ON dreamscape USING GIN(text_tokens);
         """)
 
-        # Create trigger
+        # Trigger for future updates
         cur.execute("""
             CREATE OR REPLACE FUNCTION dreamscape_text_trigger() 
             RETURNS trigger AS $$
