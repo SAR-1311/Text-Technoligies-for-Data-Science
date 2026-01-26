@@ -2,3 +2,7 @@ firebase-functions
 firebase-admin
 praw
 google-genai
+google-cloud-secret-manager
+cloud-sql-python-connector
+pymysql
+pg8000
