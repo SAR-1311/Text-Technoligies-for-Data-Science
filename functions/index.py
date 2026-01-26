@@ -3,53 +3,54 @@ _index_checked = {}
 
 
 def ensure_fulltext_index(conn):
-    """
-    Check if full-text index exists with a single query, build it if not.
-    Caches result per connection to avoid repeated checks.
-    Returns True if index was just built, False if it already existed.
-    """
-    # Use connection id to track per-connection state
     conn_id = id(conn)
     if conn_id in _index_checked:
         return _index_checked[conn_id]
 
     cur = conn.cursor()
     try:
-        # Single query: check if the GIN index exists
+        # Correct PostgreSQL index check
         cur.execute("""
-            SELECT 1 
-            FROM information_schema.statistics 
-            WHERE table_name = 'dreamscape' 
-            AND index_name = 'idx_dreamscape_fulltext'
+            SELECT 1
+            FROM pg_indexes
+            WHERE tablename = 'dreamscape'
+              AND indexname = 'idx_dreamscape_fulltext'
             LIMIT 1;
         """)
 
-        if cur.fetchone() is not None:
-            # Index already exists
+        if cur.fetchone():
             _index_checked[conn_id] = False
             return False
 
         print("Building full-text index for first time...")
 
-        # Add tsvector column
+        # Add column only if missing
         cur.execute("""
-            ALTER TABLE dreamscape 
-            ADD COLUMN text_tokens tsvector;
+            DO $$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name='dreamscape'
+                      AND column_name='text_tokens'
+                ) THEN
+                    ALTER TABLE dreamscape ADD COLUMN text_tokens tsvector;
+                END IF;
+            END$$;
         """)
 
-        # Populate it
+        # Populate column
         cur.execute("""
-            UPDATE dreamscape 
+            UPDATE dreamscape
             SET text_tokens = to_tsvector('english', COALESCE(text, ''));
         """)
 
-        # Create GIN index
+        # Create index
         cur.execute("""
-            CREATE INDEX idx_dreamscape_fulltext 
+            CREATE INDEX IF NOT EXISTS idx_dreamscape_fulltext
             ON dreamscape USING GIN(text_tokens);
         """)
 
-        # Auto-update trigger
+        # Create trigger
         cur.execute("""
             CREATE OR REPLACE FUNCTION dreamscape_text_trigger() 
             RETURNS trigger AS $$
@@ -67,10 +68,8 @@ def ensure_fulltext_index(conn):
         """)
 
         conn.commit()
-        print("Full-text index built successfully!")
         _index_checked[conn_id] = True
         return True
-
 
     finally:
         cur.close()
