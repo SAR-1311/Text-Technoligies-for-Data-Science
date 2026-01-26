@@ -161,14 +161,19 @@ def bm25_search_full_scan(
             )
 
             if len(heap) < top_k:
-                heapq.heappush(heap, (hit.score, hit))
+                heapq.heappush(heap, (score, next(_hit_counter), hit))
             else:
-                if hit.score > heap[0][0]:
-                    heapq.heapreplace(heap, (hit.score, hit))
+                if score > heap[0][0]:
+                    heapq.heapreplace(heap, (score, next(_hit_counter), hit))
+
     finally:
         cur.close()
 
-    results = [h for _, h in sorted(heap, key=lambda x: x[0], reverse=True)]
+    results = [
+        entry[2]
+        for entry in sorted(heap, key=lambda x: x[0], reverse=True)
+    ]
+
     return {
         "query": query,
         "query_tokens": query_tokens,
