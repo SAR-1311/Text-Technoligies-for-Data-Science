@@ -1,0 +1,567 @@
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import '../services/dream_service.dart';
+import '../models/search_result.dart';
+
+class DreamscapeSearch extends StatefulWidget {
+  const DreamscapeSearch({super.key});
+
+  @override
+  State<DreamscapeSearch> createState() => _DreamscapeSearchState();
+}
+
+class _DreamscapeSearchState extends State<DreamscapeSearch> {
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _focusNode = FocusNode();
+  bool _isSearching = false;
+  bool _hasSearched = false;
+  List<SearchResult> _results = [];
+  String? _error;
+  String _lastQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  Future<void> _performSearch() async {
+    final query = _searchController.text.trim();
+    if (query.isEmpty) return;
+
+    setState(() {
+      _isSearching = true;
+      _error = null;
+      _lastQuery = query;
+    });
+
+    try {
+      final results = await DreamService.search(query);
+      setState(() {
+        _results = results;
+        _hasSearched = true;
+      });
+    } catch (e) {
+      setState(() {
+        _error = e.toString();
+        _results = [];
+        _hasSearched = true;
+      });
+    } finally {
+      setState(() {
+        _isSearching = false;
+      });
+    }
+  }
+
+  void _clearSearch() {
+    setState(() {
+      _searchController.clear();
+      _hasSearched = false;
+      _results = [];
+      _error = null;
+      _lastQuery = '';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _hasSearched ? Colors.white : const Color(0xFFFAFAFA),
+      body: _hasSearched ? _buildResultsView() : _buildHomeView(),
+    );
+  }
+
+  Widget _buildHomeView() {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _buildLogo(size: 72),
+            const SizedBox(height: 40),
+            _buildSearchBar(expanded: false),
+            const SizedBox(height: 32),
+            _buildSearchButton(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildResultsView() {
+    return Column(
+      children: [
+        _buildResultsHeader(),
+        const Divider(height: 1),
+        Expanded(
+          child: _buildResultsList(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildResultsHeader() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      child: Row(
+        children: [
+          GestureDetector(
+            onTap: _clearSearch,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: _buildLogo(size: 32),
+            ),
+          ),
+          const SizedBox(width: 32),
+          Expanded(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 692),
+              child: _buildSearchBar(expanded: true),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLogo({required double size}) {
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: 'D',
+            style: GoogleFonts.poppins(
+              fontSize: size,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF4285F4),
+            ),
+          ),
+          TextSpan(
+            text: 'r',
+            style: GoogleFonts.poppins(
+              fontSize: size,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFFEA4335),
+            ),
+          ),
+          TextSpan(
+            text: 'e',
+            style: GoogleFonts.poppins(
+              fontSize: size,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFFFBBC05),
+            ),
+          ),
+          TextSpan(
+            text: 'a',
+            style: GoogleFonts.poppins(
+              fontSize: size,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF4285F4),
+            ),
+          ),
+          TextSpan(
+            text: 'm',
+            style: GoogleFonts.poppins(
+              fontSize: size,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF34A853),
+            ),
+          ),
+          TextSpan(
+            text: 's',
+            style: GoogleFonts.poppins(
+              fontSize: size,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFFEA4335),
+            ),
+          ),
+          TextSpan(
+            text: 'c',
+            style: GoogleFonts.poppins(
+              fontSize: size,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF4285F4),
+            ),
+          ),
+          TextSpan(
+            text: 'a',
+            style: GoogleFonts.poppins(
+              fontSize: size,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFFFBBC05),
+            ),
+          ),
+          TextSpan(
+            text: 'p',
+            style: GoogleFonts.poppins(
+              fontSize: size,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF34A853),
+            ),
+          ),
+          TextSpan(
+            text: 'e',
+            style: GoogleFonts.poppins(
+              fontSize: size,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFFEA4335),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSearchBar({required bool expanded}) {
+    final width = expanded ? double.infinity : 584.0;
+
+    return Container(
+      width: width,
+      constraints: BoxConstraints(maxWidth: expanded ? 692 : 584),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.grey.shade300),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.1),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(left: 16),
+            child: Icon(Icons.search, color: Colors.grey, size: 24),
+          ),
+          Expanded(
+            child: TextField(
+              controller: _searchController,
+              focusNode: _focusNode,
+              decoration: InputDecoration(
+                hintText: 'Search your dreams...',
+                hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 16),
+                border: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 14,
+                ),
+              ),
+              style: const TextStyle(fontSize: 16),
+              onSubmitted: (_) => _performSearch(),
+            ),
+          ),
+          if (_searchController.text.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.clear, color: Colors.grey),
+              onPressed: () {
+                _searchController.clear();
+                _focusNode.requestFocus();
+                setState(() {});
+              },
+            ),
+          Container(
+            height: 28,
+            width: 1,
+            color: Colors.grey.shade300,
+            margin: const EdgeInsets.symmetric(horizontal: 8),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: IconButton(
+              icon: const Icon(Icons.nights_stay, color: Color(0xFF4285F4)),
+              onPressed: _performSearch,
+              tooltip: 'Search dreams',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSearchButton() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        _buildButton('Dreamscape Search', _performSearch),
+        const SizedBox(width: 12),
+        _buildButton("I'm Feeling Dreamy", _performSearch),
+      ],
+    );
+  }
+
+  Widget _buildButton(String text, VoidCallback onPressed) {
+    return ElevatedButton(
+      onPressed: _isSearching ? null : onPressed,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: const Color(0xFFF8F9FA),
+        foregroundColor: const Color(0xFF3C4043),
+        elevation: 0,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(4),
+        ),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(fontSize: 14),
+      ),
+    );
+  }
+
+  Widget _buildResultsList() {
+    if (_isSearching) {
+      return const Center(
+        child: CircularProgressIndicator(
+          valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF4285F4)),
+        ),
+      );
+    }
+
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.error_outline, size: 64, color: Colors.grey.shade400),
+              const SizedBox(height: 16),
+              Text(
+                'Something went wrong',
+                style: TextStyle(
+                  fontSize: 18,
+                  color: Colors.grey.shade700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Colors.grey.shade500,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_results.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.cloud_off, size: 64, color: Colors.grey.shade400),
+              const SizedBox(height: 16),
+              Text(
+                'No dreams found for "$_lastQuery"',
+                style: TextStyle(
+                  fontSize: 18,
+                  color: Colors.grey.shade700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Try different keywords',
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Colors.grey.shade500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      itemCount: _results.length + 1,
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 16, left: 8),
+            child: Text(
+              'About ${_results.length} result${_results.length == 1 ? '' : 's'}',
+              style: TextStyle(
+                fontSize: 14,
+                color: Colors.grey.shade600,
+              ),
+            ),
+          );
+        }
+
+        final result = _results[index - 1];
+        return _buildResultItem(result);
+      },
+    );
+  }
+
+  Widget _buildResultItem(SearchResult result) {
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 652),
+      margin: const EdgeInsets.only(bottom: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F3F4),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Icon(
+                  Icons.nights_stay,
+                  size: 16,
+                  color: Color(0xFF4285F4),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'dreamscape.app',
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: Colors.grey.shade700,
+                      ),
+                    ),
+                    Text(
+                      'dreamscape.app/dream/${result.dreamId.substring(0, 8)}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          GestureDetector(
+            onTap: () => _showDreamDetail(result),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: Text(
+                'Dream ${result.dreamId.substring(0, 8)}...',
+                style: const TextStyle(
+                  fontSize: 20,
+                  color: Color(0xFF1A0DAB),
+                  decoration: TextDecoration.none,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            result.snippet,
+            style: TextStyle(
+              fontSize: 14,
+              color: Colors.grey.shade700,
+              height: 1.5,
+            ),
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Icon(Icons.star, size: 14, color: Colors.amber.shade600),
+              const SizedBox(width: 4),
+              Text(
+                'Relevance: ${(result.score * 100).toStringAsFixed(1)}%',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey.shade600,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showDreamDetail(SearchResult result) {
+    showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 600, maxHeight: 500),
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.nights_stay, color: Color(0xFF4285F4)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Dream Details',
+                      style: GoogleFonts.poppins(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const Divider(),
+              const SizedBox(height: 16),
+              Text(
+                'Dream ID: ${result.dreamId}',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey.shade600,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Relevance Score: ${(result.score * 100).toStringAsFixed(2)}%',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey.shade600,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Text(
+                    result.snippet,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      height: 1.6,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
