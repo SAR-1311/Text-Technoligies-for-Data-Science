@@ -5,14 +5,100 @@ import heapq
 import math
 import os
 import re
+import time
 from dataclasses import dataclass
-from typing import Dict, Iterable, List, Tuple
+from typing import Dict, Iterable, List, Tuple, Optional
 
 from google.cloud.sql.connector import Connector
-from index import ensure_fulltext_index
 
-# Cloud SQL connector (safe to keep global for warm invocations)
-connector = Connector()
+# ---------------------------------------------------------------------
+# Connection Pool - reuse connections across warm invocations
+# ---------------------------------------------------------------------
+
+# Global connector - created once, reused across all requests
+_connector: Optional[Connector] = None
+
+# Cached connection for warm invocations
+_cached_conn = None
+_conn_created_at: float = 0
+_CONN_MAX_AGE = 600  # Keep connection alive for 10 minutes
+
+
+def _get_connector() -> Connector:
+    """Lazy-init connector (created once per container lifecycle)."""
+    global _connector
+    if _connector is None:
+        # Use default settings - the connector handles auth efficiently
+        _connector = Connector()
+    return _connector
+
+
+def get_connection():
+    """
+    Get a cached database connection.
+
+    Key optimizations:
+    - Reuses connection across warm invocations (10 min TTL)
+    - Skips health check if connection is fresh (< 30 sec old)
+    - Only creates new connection when necessary
+
+    Warm invocation: ~1-5ms (cached connection)
+    Cold start: ~2-5s (new connection + auth)
+    """
+    global _cached_conn, _conn_created_at
+
+    now = time.time()
+
+    # Fast path: reuse existing connection if still valid
+    if _cached_conn is not None:
+        age = now - _conn_created_at
+
+        if age < _CONN_MAX_AGE:
+            # Skip health check if connection is fresh (< 30 sec)
+            if age < 30:
+                return _cached_conn
+
+            # Otherwise do a quick health check
+            try:
+                cur = _cached_conn.cursor()
+                cur.execute("SELECT 1")
+                cur.fetchone()
+                cur.close()
+                return _cached_conn
+            except Exception:
+                # Connection is dead, clean up and recreate
+                try:
+                    _cached_conn.close()
+                except Exception:
+                    pass
+                _cached_conn = None
+
+    # Create new connection (cold path)
+    instance = os.environ.get("INSTANCE_CONNECTION_NAME", "")
+    user = os.environ.get("DB_USER", "")
+    password = os.environ.get("DB_PASS", "")
+    db = os.environ.get("DB_NAME", "")
+
+    if not all([instance, user, password, db]):
+        raise RuntimeError(f"Missing database credentials. Have: instance={bool(instance)}, user={bool(user)}, pass={bool(password)}, db={bool(db)}")
+
+    print(f"[CloudSQL] Creating new connection to {instance}...")
+    start = time.time()
+
+    conn = _get_connector().connect(
+        instance_connection_string=instance,
+        driver="pg8000",
+        user=user,
+        password=password,
+        db=db,
+    )
+
+    elapsed = time.time() - start
+    print(f"[CloudSQL] Connection established in {elapsed:.2f}s")
+
+    _cached_conn = conn
+    _conn_created_at = now
+    return conn
 
 # ---------------------------------------------------------------------
 # Tokenising + BM25
@@ -99,8 +185,6 @@ def bm25_search_indexed(
     - Applies BM25 scoring in-database for efficiency.
     - Much faster than full-table scan for large datasets.
     """
-    # Ensure the full-text index exists
-    ensure_fulltext_index(conn)
 
     query_tokens = tokenise(query, drop_stopwords=drop_stopwords)
     if not query_tokens:
@@ -247,23 +331,3 @@ def bm25_search_full_scan(
         },
         "results": [hit.__dict__ for hit in results],
     }
-
-
-# ---------------------------------------------------------------------
-# Cloud SQL connection (use Firebase Secrets / env vars; do not hardcode)
-# ---------------------------------------------------------------------
-
-def get_connection():
-    instance = os.environ["INSTANCE_CONNECTION_NAME"]
-    user = os.environ["DB_USER"]
-    password = os.environ["DB_PASS"]
-    db = os.environ["DB_NAME"]
-
-    return connector.connect(
-        instance_connection_string=instance,
-        driver="pg8000",
-        user=user,
-        password=password,
-        db=db,
-    )
-
