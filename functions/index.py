@@ -88,7 +88,7 @@ def smart_search(conn, query: str, top_k: int = 20):
         # Use indexed search
         cur.execute("""
             SELECT 
-                dreamId,
+                dream_id,
                 text,
                 ts_rank(text_tokens, query) AS score
             FROM dreamscape, 
@@ -101,7 +101,7 @@ def smart_search(conn, query: str, top_k: int = 20):
         results = []
         for dream_id, text, score in cur.fetchall():
             results.append({
-                "dreamId": str(dream_id),
+                "dream_id": str(dream_id),
                 "score": float(score),
                 "snippet": (text[:200] + "…") if len(text) > 200 else text
             })
