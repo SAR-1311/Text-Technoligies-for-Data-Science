@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'firebase_options.dart';
-import 'dreams_view.dart';
+import 'pages/dreamscape_search.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -15,9 +16,14 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Dream Viewer',
-      theme: ThemeData(primarySwatch: Colors.blue),
-      home: const DreamsView(),
+      title: 'Dreamscape',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF4285F4)),
+        textTheme: GoogleFonts.robotoTextTheme(),
+      ),
+      home: const DreamscapeSearch(),
     );
   }
 }
