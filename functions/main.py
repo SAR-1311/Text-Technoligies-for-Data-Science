@@ -2,6 +2,7 @@ from firebase_functions import https_fn
 from firebase_admin import initialize_app
 import google.genai as genai
 import praw
+from bm25 import bm25_search_full_scan, get_connection
 
 initialize_app()
 
@@ -49,3 +50,45 @@ def get_dreams(req: https_fn.CallableRequest):
 
         # Callable functions must return JSON-serialisable dicts
         return {"error": f"An error occurred: {e}"}
+
+
+@https_fn.on_call(
+    region="europe-west3",
+    secrets=["INSTANCE_CONNECTION_NAME", "DB_USER", "DB_PASS", "DB_NAME"],
+)
+def bm25_search(req: https_fn.CallableRequest):
+    """
+    Call with: { "query": "Eating cheese in london" }
+    If omitted, uses the test query.
+    """
+    data = req.data or {}
+    query = str(data.get("query", None))
+    top_k = int(data.get("top_k", 20))
+
+    # If either qu
+    if not query or query.strip() == "":
+        return {
+            "error": "Query parameter is required and cannot be empty."
+        }
+
+    # If top k is less than 1 or greater than 100
+    if top_k < 1 or top_k > 100:
+        return {
+            "error": "top_k parameter must be between 1 and 100."
+        }
+
+    conn = None
+    try:
+        conn = get_connection()
+        payload = bm25_search_full_scan(
+            conn,
+            query=query,
+            table="dreamscape",
+            top_k=top_k,
+            batch_size=1000,
+            drop_stopwords=True,
+        )
+        return payload
+    finally:
+        if conn is not None:
+            conn.close()

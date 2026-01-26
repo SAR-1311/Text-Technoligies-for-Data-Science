@@ -223,8 +223,20 @@ def bm25_search(req: https_fn.CallableRequest):
     If omitted, uses the test query.
     """
     data = req.data or {}
-    query = str(data.get("query", "Eating cheese in london"))
+    query = str(data.get("query", None))
     top_k = int(data.get("top_k", 20))
+
+    # If either qu
+    if not query or query.strip() == "":
+        return {
+            "error": "Query parameter is required and cannot be empty."
+        }
+
+    # If top k is less than 1 or greater than 100
+    if top_k < 1 or top_k > 100:
+        return {
+            "error": "top_k parameter must be between 1 and 100."
+        }
 
     conn = None
     try:
