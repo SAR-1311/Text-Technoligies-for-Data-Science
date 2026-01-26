@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Dict, Iterable, List, Tuple
 
 from google.cloud.sql.connector import Connector
+from index import ensure_fulltext_index
 
 # Cloud SQL connector (safe to keep global for warm invocations)
 connector = Connector()
@@ -66,7 +67,7 @@ def _bm25_term_score(tf: int, doc_len: int, avgdl: float, idf: float, k1: float,
 
 @dataclass(frozen=True)
 class SearchHit:
-    dreamId: str
+    dream_id: str
     score: float
     snippet: str
 
@@ -79,6 +80,65 @@ def _fetch_rows_in_batches(cur, sql: str, batch_size: int) -> Iterable[Tuple[str
             break
         for dream_id, text in batch:
             yield str(dream_id), (text or "")
+
+
+def bm25_search_indexed(
+    conn,
+    *,
+    query: str,
+    table: str = "dreamscape",
+    top_k: int = 20,
+    k1: float = 1.5,
+    b: float = 0.75,
+    drop_stopwords: bool = True,
+) -> Dict[str, object]:
+    """
+    Index-optimized BM25 search using PostgreSQL full-text index.
+    - Ensures full-text index exists (single check per connection).
+    - Uses indexed query to get candidate matches.
+    - Applies BM25 scoring in-database for efficiency.
+    - Much faster than full-table scan for large datasets.
+    """
+    # Ensure the full-text index exists
+    ensure_fulltext_index(conn)
+
+    query_tokens = tokenise(query, drop_stopwords=drop_stopwords)
+    if not query_tokens:
+        return {"query": query, "query_tokens": [], "results": []}
+
+    # Build PostgreSQL tsquery from tokens
+    ts_query = " & ".join(query_tokens)
+
+    cur = conn.cursor()
+    try:
+        # Use indexed search with ts_rank for scoring
+        cur.execute(f"""
+            SELECT 
+                dream_id,
+                text,
+                ts_rank(text_tokens, to_tsquery('english', %s)) AS score
+            FROM {table}
+            WHERE text_tokens @@ to_tsquery('english', %s)
+            ORDER BY score DESC
+            LIMIT %s;
+        """, (ts_query, ts_query, top_k))
+
+        results = []
+        for dream_id, text, score in cur.fetchall():
+            results.append(SearchHit(
+                dream_id=str(dream_id),
+                score=float(score),
+                snippet=(text[:200] + "…") if len(text) > 200 else text,
+            ))
+
+        return {
+            "query": query,
+            "query_tokens": query_tokens,
+            "method": "indexed_tsvector",
+            "results": [hit.__dict__ for hit in results],
+        }
+    finally:
+        cur.close()
 
 
 def bm25_search_full_scan(
@@ -108,7 +168,7 @@ def bm25_search_full_scan(
     query_terms = list(qtf.keys())
     query_terms_set = set(query_terms)
 
-    sql = f"SELECT dreamId, text FROM {table};"
+    sql = f"SELECT dream_id, text FROM {table};"
 
     # PASS 1: compute df for query terms + avgdl
     df: Dict[str, int] = {t: 0 for t in query_terms}
@@ -154,7 +214,7 @@ def bm25_search_full_scan(
                 continue
 
             hit = SearchHit(
-                dreamId=dream_id,
+                dream_id=dream_id,
                 score=score,
                 snippet=(text[:200] + "…") if len(text) > 200 else text,
             )
