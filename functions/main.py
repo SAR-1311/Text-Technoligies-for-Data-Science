@@ -26,9 +26,9 @@ def analyse_dream(req: https_fn.CallableRequest):
 @https_fn.on_call(
     region="europe-west3",
     secrets=["INSTANCE_CONNECTION_NAME", "DB_USER", "DB_PASS", "DB_NAME"],
-    memory=512,           # More memory = faster cold starts
-    min_instances=1,      # Keep 1 instance warm (eliminates cold starts)
-    max_instances=10,     # Scale up to 10 for load
+    # memory=512,           # More memory = faster cold starts
+    # min_instances=1,      # Keep 1 instance warm (eliminates cold starts)
+    # max_instances=10,     # Scale up to 10 for load
     timeout_sec=30,       # 30s timeout (should complete in <1s when warm)
 )
 def bm25_search(req: https_fn.CallableRequest):
