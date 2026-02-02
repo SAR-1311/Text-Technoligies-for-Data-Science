@@ -2,7 +2,8 @@ from firebase_functions import https_fn
 from firebase_admin import initialize_app
 import google.genai as genai
 import uuid
-from bm25 import bm25_search_indexed, get_connection
+from bm25 import bm25_search_indexed
+from db_utils import get_connection
 
 initialize_app()
 
