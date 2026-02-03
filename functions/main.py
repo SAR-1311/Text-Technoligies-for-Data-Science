@@ -4,31 +4,94 @@ import google.genai as genai
 import uuid
 from bm25 import bm25_search_indexed
 from db_utils import get_connection
+import os
 
 initialize_app()
 
-client = genai.Client(api_key="AIzaSyB5PizbavKkpBiIc-mpczvmKkKV2PgbFcg")
+DISCLAIMER = (
+    "Note: This is a reflective interpretation for journaling/entertainment only. "
+    "It is not medical or mental-health advice, diagnosis, or treatment."
+)
 
-
-@https_fn.on_call(region="europe-west4")
+@https_fn.on_call(
+    region="europe-west4",
+    secrets=["GEMINI_API_KEY", "INSTANCE_CONNECTION_NAME", "DB_USER", "DB_PASS", "DB_NAME"],
+    memory=512,
+    timeout_sec=30,
+)
 def analyse_dream(req: https_fn.CallableRequest):
-    """Analyze a dream using Gemini."""
+    """
+    Call with: { "dream_id": "<uuid>" }
+
+    - Fetches dream text from DB
+    - Sends it to Gemini
+    - Returns analysis
+    """
     data = req.data or {}
-    text = str(data.get("text", ""))
+    dream_id = str(data.get("dream_id", "")).strip()
 
-    response = client.models.generate_content(
-        model="gemini-2.0-flash",
-        contents=f"Psychoanalyse: {text}"
-    )
+    if not dream_id:
+        return {"error": "dream_id is required."}
 
-    return {"analysis": response.text}
+    conn = get_connection()
+    cur = conn.cursor()
 
+    try:
+        # Fetch dream text
+        cur.execute(
+            "SELECT text FROM dreamscape WHERE dream_id = %s;",
+            (dream_id,)
+        )
+        row = cur.fetchone()
+
+        if row is None:
+            return {"error": "Dream not found."}
+
+        text = (row[0] or "").strip()
+        if not text:
+            return {"error": "Dream text is empty."}
+
+        # Gemini client (API key via Firebase secret)
+        client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+
+        prompt = f"""
+You are a dream reflection assistant.
+You do NOT provide therapy, diagnosis, or medical advice.
+
+Return:
+1) Emotional tone (1-2 sentences)
+2) Key symbols or themes (bullets)
+3) Possible real-life triggers (bullets)
+4) 3-5 journaling questions
+5) One grounding suggestion
+6) End with: "Not medical advice."
+
+Dream:
+{text}
+""".strip()
+
+        response = client.models.generate_content(
+            model="gemini-2.0-flash",
+            contents=prompt
+        )
+
+        analysis_text = (response.text or "").strip()
+        if not analysis_text:
+            return {"error": "Gemini returned empty response."}
+
+        return {
+            "dream_id": dream_id,
+            "analysis": analysis_text,
+            "disclaimer": DISCLAIMER
+        }
+
+    finally:
+        cur.close()
 
 @https_fn.on_call(
     region="europe-west3",
     secrets=["INSTANCE_CONNECTION_NAME", "DB_USER", "DB_PASS", "DB_NAME"],
     memory=512,           # More memory = faster cold starts
-    min_instances=1,      # Keep 1 instance warm (eliminates cold starts)
     max_instances=10,     # Scale up to 10 for load
     timeout_sec=30,       # 30s timeout (should complete in <1s when warm)
 )

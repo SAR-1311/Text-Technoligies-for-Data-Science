@@ -6,3 +6,4 @@ google-cloud-secret-manager
 cloud-sql-python-connector
 pymysql
 pg8000
+psycopg2-binary
