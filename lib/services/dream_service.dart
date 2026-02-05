@@ -49,4 +49,12 @@ class DreamService {
     final result = await callable.call({'limit': limit, 'offset': offset});
     return Map<String, dynamic>.from(result.data);
   }
+
+  static Future<Map<String, dynamic>> analyseDream(String dreamId) async {
+    // Note: analyse_dream uses europe-west4 for Gemini
+    final callable = FirebaseFunctions.instanceFor(region: 'europe-west4')
+        .httpsCallable('analyse_dream');
+    final result = await callable.call({'dream_id': dreamId});
+    return Map<String, dynamic>.from(result.data);
+  }
 }

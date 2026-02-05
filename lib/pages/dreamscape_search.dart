@@ -18,6 +18,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
   List<SearchResult> _results = [];
   String? _error;
   String _lastQuery = '';
+  String? _analysingDreamId;
 
   @override
   void dispose() {
@@ -491,6 +492,8 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                   color: Colors.grey.shade600,
                 ),
               ),
+              const SizedBox(width: 16),
+              _buildAnalyseButton(result),
             ],
           ),
         ],
@@ -498,13 +501,66 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
     );
   }
 
-  void _showDreamDetail(SearchResult result) {
+  Widget _buildAnalyseButton(SearchResult result) {
+    final isAnalysing = _analysingDreamId == result.dreamId;
+
+    return TextButton.icon(
+      onPressed: isAnalysing ? null : () => _analyseAndShowResults(result),
+      icon: isAnalysing
+          ? const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.psychology, size: 14),
+      label: Text(isAnalysing ? 'Analysing...' : 'Analyse'),
+      style: TextButton.styleFrom(
+        foregroundColor: const Color(0xFF34A853),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        textStyle: const TextStyle(fontSize: 12),
+      ),
+    );
+  }
+
+  Future<void> _analyseAndShowResults(SearchResult result) async {
+    setState(() {
+      _analysingDreamId = result.dreamId;
+    });
+
+    try {
+      final response = await DreamService.analyseDream(result.dreamId);
+
+      if (!mounted) return;
+
+      if (response['error'] != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: ${response['error']}')),
+        );
+        return;
+      }
+
+      _showAnalysisDialog(result, response);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Analysis failed: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _analysingDreamId = null;
+        });
+      }
+    }
+  }
+
+  void _showAnalysisDialog(SearchResult result, Map<String, dynamic> response) {
     showDialog(
       context: context,
       builder: (context) => Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 600, maxHeight: 500),
+          constraints: const BoxConstraints(maxWidth: 700, maxHeight: 600),
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -512,11 +568,11 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.nights_stay, color: Color(0xFF4285F4)),
+                  const Icon(Icons.psychology, color: Color(0xFF34A853)),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'Dream Details',
+                      'Dream Analysis',
                       style: GoogleFonts.poppins(
                         fontSize: 20,
                         fontWeight: FontWeight.w600,
@@ -530,29 +586,37 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                 ],
               ),
               const Divider(),
-              const SizedBox(height: 16),
-              Text(
-                'Dream ID: ${result.dreamId}',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey.shade600,
-                ),
-              ),
               const SizedBox(height: 8),
-              Text(
-                'Relevance Score: ${(result.score * 100).toStringAsFixed(2)}%',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey.shade600,
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF8E1),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.amber.shade200),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.info_outline, size: 16, color: Colors.amber.shade700),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        response['disclaimer'] ?? 'For entertainment purposes only.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.amber.shade900,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 16),
               Flexible(
                 child: SingleChildScrollView(
-                  child: Text(
-                    result.snippet,
+                  child: SelectableText(
+                    response['analysis'] ?? 'No analysis available.',
                     style: const TextStyle(
-                      fontSize: 16,
+                      fontSize: 14,
                       height: 1.6,
                     ),
                   ),
@@ -560,6 +624,133 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  void _showDreamDetail(SearchResult result) {
+    showDialog(
+      context: context,
+      builder: (context) => _DreamDetailDialog(result: result),
+    );
+  }
+}
+
+class _DreamDetailDialog extends StatefulWidget {
+  final SearchResult result;
+
+  const _DreamDetailDialog({required this.result});
+
+  @override
+  State<_DreamDetailDialog> createState() => _DreamDetailDialogState();
+}
+
+class _DreamDetailDialogState extends State<_DreamDetailDialog> {
+  String? _fullText;
+  bool _isLoading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchFullDream();
+  }
+
+  Future<void> _fetchFullDream() async {
+    try {
+      final response = await DreamService.getDream(widget.result.dreamId);
+      if (!mounted) return;
+
+      if (response['error'] != null) {
+        setState(() {
+          _error = response['error'];
+          _isLoading = false;
+        });
+      } else {
+        setState(() {
+          _fullText = response['text'] ?? widget.result.snippet;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _isLoading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 600, maxHeight: 500),
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.nights_stay, color: Color(0xFF4285F4)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Dream Details',
+                    style: GoogleFonts.poppins(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+            const Divider(),
+            const SizedBox(height: 16),
+            Text(
+              'Dream ID: ${widget.result.dreamId}',
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.grey.shade600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Relevance Score: ${(widget.result.score * 100).toStringAsFixed(2)}%',
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.grey.shade600,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Flexible(
+              child: _isLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                      ? Center(
+                          child: Text(
+                            'Error: $_error',
+                            style: TextStyle(color: Colors.red.shade700),
+                          ),
+                        )
+                      : SingleChildScrollView(
+                          child: SelectableText(
+                            _fullText ?? widget.result.snippet,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              height: 1.6,
+                            ),
+                          ),
+                        ),
+            ),
+          ],
         ),
       ),
     );
