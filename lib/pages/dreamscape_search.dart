@@ -499,7 +499,12 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
         }
 
         final result = _results[index - 1];
-        return _buildResultItem(result);
+        return Container(
+          margin: EdgeInsets.only(
+            bottom: 30.0
+          ),
+          child: _buildResultItem(result),
+        );
       },
     );
   }
@@ -881,13 +886,17 @@ class _DreamDetailDialogState extends State<_DreamDetailDialog> {
       child: Container(
         constraints: const BoxConstraints(maxWidth: 600, maxHeight: 500),
         padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: DreamscapeColors.dustyGrape,
+          borderRadius: BorderRadius.circular(16),
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(Icons.nights_stay, color: DreamscapeColors.dustyGrape),
+                Icon(Icons.nights_stay, color: DreamscapeColors.textPrimary),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
@@ -895,12 +904,15 @@ class _DreamDetailDialogState extends State<_DreamDetailDialog> {
                     style: GoogleFonts.poppins(
                       fontSize: 20,
                       fontWeight: FontWeight.w600,
-                      color: DreamscapeColors.darkAmethyst,
+                      color: DreamscapeColors.textPrimary,
                     ),
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close),
+                  icon: const Icon(
+                    Icons.close,
+                    color: DreamscapeColors.textPrimary,
+                  ),
                   onPressed: () => Navigator.of(context).pop(),
                 ),
               ],

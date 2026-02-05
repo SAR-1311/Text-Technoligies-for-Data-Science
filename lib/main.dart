@@ -1,3 +1,4 @@
+import 'package:Dreamscape/theme/colors.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -49,6 +50,7 @@ class _DreamscapeHomeState extends State<DreamscapeHome> {
     return Scaffold(
       body: _pages[_selectedIndex],
       bottomNavigationBar: NavigationBar(
+        backgroundColor: DreamscapeColors.glassLight,
         selectedIndex: _selectedIndex,
         onDestinationSelected: (index) {
           setState(() {
