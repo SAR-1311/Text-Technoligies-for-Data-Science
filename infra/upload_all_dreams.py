@@ -33,19 +33,22 @@ def clean_dream_text(text):
     # Pattern: starts with digits followed by space
     # Examples: "001 ", "035 ", "2. "
     text = text.strip()
-    
-    # Remove patterns like "001 " at the start
-    text = re.sub(r'^\d{3}\s+', '', text)
-    
+
     # Remove patterns like "2. " at the start
     text = re.sub(r'^\d+\.\s+', '', text)
     
+    # Remove patterns like "001 " at the start
+    text = re.sub(r'^\d{3}\s+', '', text)
+
     # Remove quotes that wrap the entire text
     text = re.sub(r'^"(.+)"$', r'\1', text)
+
+    # Remove patterns like "001 " at the start
+    text = re.sub(r'^\d{3}\s+', '', text)
     
     return text.strip()
 
-def upload_all_dreams(csv_path, clear_existing=False):
+def upload_all_dreams(csv_path, clear_existing=False, limit=None):
     """Upload all dreams from CSV to database after cleaning."""
     
     print(f"\n{'='*60}")
@@ -88,6 +91,9 @@ def upload_all_dreams(csv_path, clear_existing=False):
                     dreams_to_insert.append((cleaned_text,))
                 else:
                     skipped += 1
+
+                if limit and len(dreams_to_insert) >= limit:
+                    break
         
         # Insert dreams in batches
         print(f"\nInserting {len(dreams_to_insert)} dreams...")
@@ -152,4 +158,4 @@ if __name__ == '__main__':
     
     input("Press Enter to proceed with upload...")
     
-    upload_all_dreams(args.csv, args.clear)
+    upload_all_dreams(args.csv, args.clear, limit=100)
