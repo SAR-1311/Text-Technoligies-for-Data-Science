@@ -1,5 +1,5 @@
+import 'package:Dreamscape/models/search_result.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:myapp/models/search_result.dart';
 
 void main() {
   group('SearchResult Model Tests', () {

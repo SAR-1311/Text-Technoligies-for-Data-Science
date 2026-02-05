@@ -216,7 +216,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
       ),
       child: Text(
         'Dreamscape',
-        style: GoogleFonts.poppins(
+        style: GoogleFonts.playfairDisplay(
           fontSize: size,
           fontWeight: FontWeight.w600,
           color: Colors.white,
