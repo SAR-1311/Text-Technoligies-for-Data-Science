@@ -516,3 +516,137 @@ class TestAnalyseDreamFunction:
         
         assert "error" in result
         assert "empty response" in result["error"].lower()
+
+
+class TestRandomDreamFunction:
+    """Tests for random_dream function"""
+
+    @patch('main.get_connection')
+    def test_random_dream_success(self, mock_get_conn, mock_callable_request, mock_db_connection):
+        """Test successful random dream retrieval"""
+        from main import random_dream
+        
+        request = mock_callable_request({})
+        conn, cursor = mock_db_connection
+        test_dream_id = str(uuid.uuid4())
+        test_text = "A random dream about flying through clouds and starlight."
+        cursor.fetchone.return_value = (test_dream_id, test_text)
+        mock_get_conn.return_value = conn
+        
+        result = random_dream(request)
+        
+        assert "dream_id" in result
+        assert "text" in result
+        assert "snippet" in result
+        assert result["dream_id"] == test_dream_id
+        assert result["text"] == test_text
+        cursor.execute.assert_called_once()
+        assert "RANDOM()" in cursor.execute.call_args[0][0]
+
+    @patch('main.get_connection')
+    def test_random_dream_no_dreams(self, mock_get_conn, mock_callable_request, mock_db_connection):
+        """Test random dream when database is empty"""
+        from main import random_dream
+        
+        request = mock_callable_request({})
+        conn, cursor = mock_db_connection
+        cursor.fetchone.return_value = None
+        mock_get_conn.return_value = conn
+        
+        result = random_dream(request)
+        
+        assert "error" in result
+        assert "no dreams found" in result["error"].lower()
+
+    @patch('main.get_connection')
+    def test_random_dream_with_long_text(self, mock_get_conn, mock_callable_request, mock_db_connection):
+        """Test random dream with text longer than snippet size"""
+        from main import random_dream
+        
+        request = mock_callable_request({})
+        conn, cursor = mock_db_connection
+        test_dream_id = str(uuid.uuid4())
+        test_text = "A" * 250  # Longer than 200 chars
+        cursor.fetchone.return_value = (test_dream_id, test_text)
+        mock_get_conn.return_value = conn
+        
+        result = random_dream(request)
+        
+        assert result["text"] == test_text
+        assert len(result["snippet"]) == 201  # 200 + ellipsis
+        assert result["snippet"].endswith("…")
+
+    @patch('main.get_connection')
+    def test_random_dream_database_error(self, mock_get_conn, mock_callable_request):
+        """Test random dream with database error"""
+        from main import random_dream
+        
+        request = mock_callable_request({})
+        mock_get_conn.side_effect = Exception("Database connection failed")
+        
+        result = random_dream(request)
+        
+        assert "error" in result
+        assert "failed to get random dream" in result["error"].lower()
+
+
+class TestGetDreamCountFunction:
+    """Tests for get_dream_count function"""
+
+    @patch('main.get_connection')
+    def test_get_dream_count_success(self, mock_get_conn, mock_callable_request, mock_db_connection):
+        """Test successful dream count retrieval"""
+        from main import get_dream_count
+        
+        request = mock_callable_request({})
+        conn, cursor = mock_db_connection
+        cursor.fetchone.return_value = (99,)
+        mock_get_conn.return_value = conn
+        
+        result = get_dream_count(request)
+        
+        assert "count" in result
+        assert result["count"] == 99
+        cursor.execute.assert_called_once_with("SELECT COUNT(*) FROM dreamscape;")
+
+    @patch('main.get_connection')
+    def test_get_dream_count_zero(self, mock_get_conn, mock_callable_request, mock_db_connection):
+        """Test dream count when database is empty"""
+        from main import get_dream_count
+        
+        request = mock_callable_request({})
+        conn, cursor = mock_db_connection
+        cursor.fetchone.return_value = (0,)
+        mock_get_conn.return_value = conn
+        
+        result = get_dream_count(request)
+        
+        assert "count" in result
+        assert result["count"] == 0
+
+    @patch('main.get_connection')
+    def test_get_dream_count_large_number(self, mock_get_conn, mock_callable_request, mock_db_connection):
+        """Test dream count with large number"""
+        from main import get_dream_count
+        
+        request = mock_callable_request({})
+        conn, cursor = mock_db_connection
+        cursor.fetchone.return_value = (30801,)
+        mock_get_conn.return_value = conn
+        
+        result = get_dream_count(request)
+        
+        assert result["count"] == 30801
+
+    @patch('main.get_connection')
+    def test_get_dream_count_database_error(self, mock_get_conn, mock_callable_request):
+        """Test dream count with database error"""
+        from main import get_dream_count
+        
+        request = mock_callable_request({})
+        mock_get_conn.side_effect = Exception("Database unavailable")
+        
+        result = get_dream_count(request)
+        
+        assert "error" in result
+        assert "failed to get dream count" in result["error"].lower()

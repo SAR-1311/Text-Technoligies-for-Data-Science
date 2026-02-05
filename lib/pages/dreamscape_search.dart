@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import '../services/dream_service.dart';
 import '../models/search_result.dart';
+import '../theme/colors.dart';
 
 class DreamscapeSearch extends StatefulWidget {
   const DreamscapeSearch({super.key});
@@ -19,12 +21,82 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
   String? _error;
   String _lastQuery = '';
   String? _analysingDreamId;
+  int _dreamCount = 0;
+  bool _loadingCount = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDreamCount();
+  }
 
   @override
   void dispose() {
     _searchController.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadDreamCount() async {
+    try {
+      final response = await DreamService.getDreamCount();
+      if (mounted && response['error'] == null) {
+        setState(() {
+          _dreamCount = response['count'] ?? 0;
+          _loadingCount = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loadingCount = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _performRandomSearch() async {
+    setState(() {
+      _isSearching = true;
+      _error = null;
+      _lastQuery = '';
+    });
+
+    try {
+      final response = await DreamService.getRandomDream();
+      
+      if (response['error'] != null) {
+        setState(() {
+          _error = response['error'];
+          _results = [];
+          _hasSearched = true;
+        });
+        return;
+      }
+
+      // Convert random dream to search result format
+      final randomDream = SearchResult(
+        dreamId: response['dream_id'],
+        snippet: response['snippet'] ?? response['text'] ?? '',
+        score: 1.0,
+      );
+
+      setState(() {
+        _results = [randomDream];
+        _hasSearched = true;
+        _lastQuery = "I'm Feeling Dreamy";
+      });
+    } catch (e) {
+      setState(() {
+        _error = e.toString();
+        _results = [];
+        _hasSearched = true;
+      });
+    } finally {
+      setState(() {
+        _isSearching = false;
+      });
+    }
   }
 
   Future<void> _performSearch() async {
@@ -69,7 +141,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _hasSearched ? Colors.white : const Color(0xFFFAFAFA),
+      backgroundColor: _hasSearched ? DreamscapeColors.cardBackground : DreamscapeColors.background,
       body: _hasSearched ? _buildResultsView() : _buildHomeView(),
     );
   }
@@ -82,6 +154,15 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             _buildLogo(size: 72),
+            const SizedBox(height: 16),
+            if (!_loadingCount)
+              Text(
+                '${_dreamCount.toString()} dreams searchable',
+                style: TextStyle(
+                  fontSize: 14,
+                  color: DreamscapeColors.textSecondary,
+                ),
+              ),
             const SizedBox(height: 40),
             _buildSearchBar(expanded: false),
             const SizedBox(height: 32),
@@ -129,90 +210,17 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
   }
 
   Widget _buildLogo({required double size}) {
-    return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(
-            text: 'D',
-            style: GoogleFonts.poppins(
-              fontSize: size,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF4285F4),
-            ),
-          ),
-          TextSpan(
-            text: 'r',
-            style: GoogleFonts.poppins(
-              fontSize: size,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFFEA4335),
-            ),
-          ),
-          TextSpan(
-            text: 'e',
-            style: GoogleFonts.poppins(
-              fontSize: size,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFFFBBC05),
-            ),
-          ),
-          TextSpan(
-            text: 'a',
-            style: GoogleFonts.poppins(
-              fontSize: size,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF4285F4),
-            ),
-          ),
-          TextSpan(
-            text: 'm',
-            style: GoogleFonts.poppins(
-              fontSize: size,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF34A853),
-            ),
-          ),
-          TextSpan(
-            text: 's',
-            style: GoogleFonts.poppins(
-              fontSize: size,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFFEA4335),
-            ),
-          ),
-          TextSpan(
-            text: 'c',
-            style: GoogleFonts.poppins(
-              fontSize: size,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF4285F4),
-            ),
-          ),
-          TextSpan(
-            text: 'a',
-            style: GoogleFonts.poppins(
-              fontSize: size,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFFFBBC05),
-            ),
-          ),
-          TextSpan(
-            text: 'p',
-            style: GoogleFonts.poppins(
-              fontSize: size,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF34A853),
-            ),
-          ),
-          TextSpan(
-            text: 'e',
-            style: GoogleFonts.poppins(
-              fontSize: size,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFFEA4335),
-            ),
-          ),
-        ],
+    return ShaderMask(
+      shaderCallback: (bounds) => DreamscapeColors.horizontalGradient.createShader(
+        Rect.fromLTWH(0, 0, bounds.width, bounds.height),
+      ),
+      child: Text(
+        'Dreamscape',
+        style: GoogleFonts.poppins(
+          fontSize: size,
+          fontWeight: FontWeight.w600,
+          color: Colors.white,
+        ),
       ),
     );
   }
@@ -224,12 +232,12 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
       width: width,
       constraints: BoxConstraints(maxWidth: expanded ? 692 : 584),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: DreamscapeColors.cardBackground,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.grey.shade300),
+        border: Border.all(color: DreamscapeColors.amethystSmoke.withOpacity(0.3)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.1),
+            color: DreamscapeColors.dustyGrape.withOpacity(0.1),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -237,9 +245,9 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
       ),
       child: Row(
         children: [
-          const Padding(
-            padding: EdgeInsets.only(left: 16),
-            child: Icon(Icons.search, color: Colors.grey, size: 24),
+          Padding(
+            padding: const EdgeInsets.only(left: 16),
+            child: Icon(Icons.search, color: DreamscapeColors.amethystSmoke, size: 24),
           ),
           Expanded(
             child: TextField(
@@ -247,7 +255,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
               focusNode: _focusNode,
               decoration: InputDecoration(
                 hintText: 'Search your dreams...',
-                hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 16),
+                hintStyle: TextStyle(color: DreamscapeColors.textSecondary, fontSize: 16),
                 border: InputBorder.none,
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 12,
@@ -260,7 +268,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
           ),
           if (_searchController.text.isNotEmpty)
             IconButton(
-              icon: const Icon(Icons.clear, color: Colors.grey),
+              icon: Icon(Icons.clear, color: DreamscapeColors.textSecondary),
               onPressed: () {
                 _searchController.clear();
                 _focusNode.requestFocus();
@@ -270,13 +278,13 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
           Container(
             height: 28,
             width: 1,
-            color: Colors.grey.shade300,
+            color: DreamscapeColors.border,
             margin: const EdgeInsets.symmetric(horizontal: 8),
           ),
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: IconButton(
-              icon: const Icon(Icons.nights_stay, color: Color(0xFF4285F4)),
+              icon: Icon(Icons.nights_stay, color: DreamscapeColors.dustyGrape),
               onPressed: _performSearch,
               tooltip: 'Search dreams',
             ),
@@ -292,26 +300,38 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
       children: [
         _buildButton('Dreamscape Search', _performSearch),
         const SizedBox(width: 12),
-        _buildButton("I'm Feeling Dreamy", _performSearch),
+        _buildButton("I'm Feeling Dreamy", _performRandomSearch),
       ],
     );
   }
 
   Widget _buildButton(String text, VoidCallback onPressed) {
-    return ElevatedButton(
-      onPressed: _isSearching ? null : onPressed,
-      style: ElevatedButton.styleFrom(
-        backgroundColor: const Color(0xFFF8F9FA),
-        foregroundColor: const Color(0xFF3C4043),
-        elevation: 0,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(4),
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            DreamscapeColors.dustyGrape,
+            DreamscapeColors.amethystSmoke,
+          ],
         ),
+        borderRadius: BorderRadius.circular(4),
       ),
-      child: Text(
-        text,
-        style: const TextStyle(fontSize: 14),
+      child: ElevatedButton(
+        onPressed: _isSearching ? null : onPressed,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Colors.transparent,
+          foregroundColor: Colors.white,
+          shadowColor: Colors.transparent,
+          elevation: 0,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ),
+        child: Text(
+          text,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+        ),
       ),
     );
   }

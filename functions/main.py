@@ -341,3 +341,65 @@ def list_dreams(req: https_fn.CallableRequest):
             cur.close()
     except Exception as e:
         return {"error": f"Failed to list dreams: {e}"}
+
+
+@https_fn.on_call(
+    region="europe-west3",
+    secrets=["INSTANCE_CONNECTION_NAME", "DB_USER", "DB_PASS", "DB_NAME"],
+    memory=256,
+    timeout_sec=30,
+)
+def random_dream(req: https_fn.CallableRequest):
+    """
+    Get a random dream from the database.
+    Call with: {} (no parameters required)
+    Returns: { "dream_id": "...", "text": "...", "snippet": "..." }
+    """
+    try:
+        conn = get_connection()
+        cur = conn.cursor()
+        try:
+            # Use PostgreSQL's RANDOM() to get a random dream
+            cur.execute(
+                "SELECT dream_id, text FROM dreamscape ORDER BY RANDOM() LIMIT 1;"
+            )
+            row = cur.fetchone()
+
+            if row is None:
+                return {"error": "No dreams found in database."}
+
+            text = row[1] or ""
+            return {
+                "dream_id": str(row[0]),
+                "text": text,
+                "snippet": (text[:200] + "…") if len(text) > 200 else text
+            }
+        finally:
+            cur.close()
+    except Exception as e:
+        return {"error": f"Failed to get random dream: {e}"}
+
+
+@https_fn.on_call(
+    region="europe-west3",
+    secrets=["INSTANCE_CONNECTION_NAME", "DB_USER", "DB_PASS", "DB_NAME"],
+    memory=256,
+    timeout_sec=30,
+)
+def get_dream_count(req: https_fn.CallableRequest):
+    """
+    Get the total count of dreams in the database.
+    Call with: {} (no parameters required)
+    Returns: { "count": <number> }
+    """
+    try:
+        conn = get_connection()
+        cur = conn.cursor()
+        try:
+            cur.execute("SELECT COUNT(*) FROM dreamscape;")
+            count = cur.fetchone()[0]
+            return {"count": count}
+        finally:
+            cur.close()
+    except Exception as e:
+        return {"error": f"Failed to get dream count: {e}"}

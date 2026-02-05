@@ -108,14 +108,22 @@ def verify_schema(conn) -> bool:
 
         # Check GIN index
         cur.execute(f"""
-            SELECT indexname FROM pg_indexes
-            WHERE tablename = '{TABLE_NAME}'
-            AND indexdef LIKE '%GIN%';
+            SELECT indexname, indexdef FROM pg_indexes
+            WHERE tablename = '{TABLE_NAME}';
         """)
-        gin_index = cur.fetchone()
+        indexes = cur.fetchall()
+        
+        gin_index_found = False
+        for idx_name, idx_def in indexes:
+            if 'gin' in idx_def.lower() and 'text_tokens' in idx_def.lower():
+                gin_index_found = True
+                break
 
-        if not gin_index:
+        if not gin_index_found:
             print("GIN index not found.")
+            print("Available indexes:")
+            for idx_name, idx_def in indexes:
+                print(f"  - {idx_name}: {idx_def}")
             return False
 
         # Check trigger
@@ -146,11 +154,11 @@ if __name__ == "__main__":
     parser.add_argument("--verify-only", action="store_true", help="Only verify schema, don't create")
     args = parser.parse_args()
 
-    from config import INSTANCE_CONNECTION_NAME, DATABASE_NAME
+    from config import INSTANCE_CONNECTION_NAME, DATABASE_NAME, DB_USER, DB_PASS
 
     # Get credentials from environment or prompt
-    db_user = os.environ.get("DB_USER")
-    db_pass = os.environ.get("DB_PASS")
+    db_user = DB_USER
+    db_pass = DB_PASS
 
     if not db_user:
         db_user = input("Database user: ")

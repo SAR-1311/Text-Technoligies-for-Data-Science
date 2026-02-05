@@ -57,4 +57,16 @@ class DreamService {
     final result = await callable.call({'dream_id': dreamId});
     return Map<String, dynamic>.from(result.data);
   }
+
+  static Future<Map<String, dynamic>> getRandomDream() async {
+    final callable = _functions.httpsCallable('random_dream');
+    final result = await callable.call({});
+    return Map<String, dynamic>.from(result.data);
+  }
+
+  static Future<Map<String, dynamic>> getDreamCount() async {
+    final callable = _functions.httpsCallable('get_dream_count');
+    final result = await callable.call({});
+    return Map<String, dynamic>.from(result.data);
+  }
 }

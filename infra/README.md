@@ -26,8 +26,8 @@ Scripts for setting up and managing the Dreamscape database and Firebase functio
 
 Database credentials can be set via environment variables:
 ```bash
-export DB_USER="your_username"
-export DB_PASS="your_password"
+export DB_USER="postgres"
+export DB_PASS="HhdKNR?9l^:%Tc=+"
 ```
 
 Or you'll be prompted when running the scripts.

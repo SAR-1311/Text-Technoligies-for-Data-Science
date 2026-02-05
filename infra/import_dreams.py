@@ -137,11 +137,11 @@ if __name__ == "__main__":
     parser.add_argument("--verify-only", action="store_true", help="Only verify import, don't import")
     args = parser.parse_args()
 
-    from config import INSTANCE_CONNECTION_NAME, DATABASE_NAME
+    from config import INSTANCE_CONNECTION_NAME, DATABASE_NAME, DB_USER, DB_PASS
 
     # Get credentials from environment or prompt
-    db_user = os.environ.get("DB_USER")
-    db_pass = os.environ.get("DB_PASS")
+    db_user = DB_USER
+    db_pass = DB_PASS
 
     if not db_user:
         db_user = input("Database user: ")

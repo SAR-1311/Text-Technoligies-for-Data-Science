@@ -17,7 +17,7 @@ import getpass
 
 from google.cloud.sql.connector import Connector
 
-from config import INSTANCE_CONNECTION_NAME, DATABASE_NAME, DREAMS_CSV_PATH
+from config import INSTANCE_CONNECTION_NAME, DATABASE_NAME, DREAMS_CSV_PATH, DB_USER, DB_PASS
 from setup_database import setup_database, verify_schema
 from import_dreams import import_dreams, verify_import, get_dream_count
 from deploy_functions import deploy_functions
@@ -25,8 +25,8 @@ from deploy_functions import deploy_functions
 
 def get_credentials():
     """Get database credentials from environment or prompt."""
-    db_user = os.environ.get("DB_USER")
-    db_pass = os.environ.get("DB_PASS")
+    db_user = DB_USER
+    db_pass = DB_PASS
 
     if not db_user:
         db_user = input("Database user: ")
