@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
@@ -214,13 +215,27 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
       shaderCallback: (bounds) => DreamscapeColors.horizontalGradient.createShader(
         Rect.fromLTWH(0, 0, bounds.width, bounds.height),
       ),
-      child: Text(
-        'Dreamscape',
-        style: GoogleFonts.playfairDisplay(
-          fontSize: size,
-          fontWeight: FontWeight.w600,
-          color: Colors.white,
-        ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Dreamscape',
+            style: GoogleFonts.playfairDisplay(
+              fontSize: size,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
+          ),
+          Container(
+            margin: const EdgeInsets.only(left: 8),
+            child: Icon(
+              CupertinoIcons.moon_stars_fill,
+              size: size,
+              color: Colors.white,
+            ),
+          )
+        ],
       ),
     );
   }
@@ -468,7 +483,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                       ),
                     ),
                     Text(
-                      'dreamscape.app/dream/${result.dreamId.substring(0, 8)}',
+                      'dreamscape.app/dream/${result.dreamId.substring(0, 8)}...',
                       style: TextStyle(
                         fontSize: 12,
                         color: DreamscapeColors.textSecondary,
@@ -484,26 +499,31 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
             onTap: () => _showDreamDetail(result),
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
-              child: Text(
-                'Dream ${result.dreamId.substring(0, 8)}...',
-                style: TextStyle(
-                  fontSize: 20,
-                  color: DreamscapeColors.darkAmethyst,
-                  decoration: TextDecoration.none,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Dream ${result.dreamId.substring(0, 8)}...',
+                    style: TextStyle(
+                      fontSize: 20,
+                      color: DreamscapeColors.darkAmethyst,
+                      decoration: TextDecoration.none,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    result.snippet,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: DreamscapeColors.textPrimary,
+                      height: 1.5,
+                    ),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  )
+                ],
               ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            result.snippet,
-            style: TextStyle(
-              fontSize: 14,
-              color: DreamscapeColors.textPrimary,
-              height: 1.5,
-            ),
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
           ),
           const SizedBox(height: 4),
           Row(
