@@ -234,10 +234,10 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
       decoration: BoxDecoration(
         color: DreamscapeColors.cardBackground,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: DreamscapeColors.amethystSmoke.withOpacity(0.3)),
+        border: Border.all(color: DreamscapeColors.amethystSmoke.withValues(alpha: 0.3)),
         boxShadow: [
           BoxShadow(
-            color: DreamscapeColors.dustyGrape.withOpacity(0.1),
+            color: DreamscapeColors.dustyGrape.withValues(alpha: 0.1),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -338,9 +338,9 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
 
   Widget _buildResultsList() {
     if (_isSearching) {
-      return const Center(
+      return Center(
         child: CircularProgressIndicator(
-          valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF4285F4)),
+          valueColor: AlwaysStoppedAnimation<Color>(DreamscapeColors.dustyGrape),
         ),
       );
     }
@@ -352,13 +352,13 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.error_outline, size: 64, color: Colors.grey.shade400),
+              Icon(Icons.error_outline, size: 64, color: DreamscapeColors.amethystSmoke),
               const SizedBox(height: 16),
               Text(
                 'Something went wrong',
                 style: TextStyle(
                   fontSize: 18,
-                  color: Colors.grey.shade700,
+                  color: DreamscapeColors.textPrimary,
                 ),
               ),
               const SizedBox(height: 8),
@@ -366,7 +366,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                 _error!,
                 style: TextStyle(
                   fontSize: 14,
-                  color: Colors.grey.shade500,
+                  color: DreamscapeColors.textSecondary,
                 ),
                 textAlign: TextAlign.center,
               ),
@@ -383,13 +383,13 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.cloud_off, size: 64, color: Colors.grey.shade400),
+              Icon(Icons.cloud_off, size: 64, color: DreamscapeColors.amethystSmoke),
               const SizedBox(height: 16),
               Text(
                 'No dreams found for "$_lastQuery"',
                 style: TextStyle(
                   fontSize: 18,
-                  color: Colors.grey.shade700,
+                  color: DreamscapeColors.textPrimary,
                 ),
               ),
               const SizedBox(height: 8),
@@ -397,7 +397,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                 'Try different keywords',
                 style: TextStyle(
                   fontSize: 14,
-                  color: Colors.grey.shade500,
+                  color: DreamscapeColors.textSecondary,
                 ),
               ),
             ],
@@ -417,7 +417,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
               'About ${_results.length} result${_results.length == 1 ? '' : 's'}',
               style: TextStyle(
                 fontSize: 14,
-                color: Colors.grey.shade600,
+                color: DreamscapeColors.textSecondary,
               ),
             ),
           );
@@ -441,13 +441,18 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF1F3F4),
+                  gradient: LinearGradient(
+                    colors: [
+                      DreamscapeColors.lilac.withValues(alpha: 0.3),
+                      DreamscapeColors.pinkOrchid.withValues(alpha: 0.3),
+                    ],
+                  ),
                   borderRadius: BorderRadius.circular(20),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.nights_stay,
                   size: 16,
-                  color: Color(0xFF4285F4),
+                  color: DreamscapeColors.dustyGrape,
                 ),
               ),
               const SizedBox(width: 12),
@@ -459,14 +464,14 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                       'dreamscape.app',
                       style: TextStyle(
                         fontSize: 14,
-                        color: Colors.grey.shade700,
+                        color: DreamscapeColors.textPrimary,
                       ),
                     ),
                     Text(
                       'dreamscape.app/dream/${result.dreamId.substring(0, 8)}',
                       style: TextStyle(
                         fontSize: 12,
-                        color: Colors.grey.shade500,
+                        color: DreamscapeColors.textSecondary,
                       ),
                     ),
                   ],
@@ -481,9 +486,9 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
               cursor: SystemMouseCursors.click,
               child: Text(
                 'Dream ${result.dreamId.substring(0, 8)}...',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 20,
-                  color: Color(0xFF1A0DAB),
+                  color: DreamscapeColors.darkAmethyst,
                   decoration: TextDecoration.none,
                 ),
               ),
@@ -494,7 +499,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
             result.snippet,
             style: TextStyle(
               fontSize: 14,
-              color: Colors.grey.shade700,
+              color: DreamscapeColors.textPrimary,
               height: 1.5,
             ),
             maxLines: 3,
@@ -503,13 +508,13 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
           const SizedBox(height: 4),
           Row(
             children: [
-              Icon(Icons.star, size: 14, color: Colors.amber.shade600),
+              Icon(Icons.star, size: 14, color: DreamscapeColors.pinkOrchid),
               const SizedBox(width: 4),
               Text(
                 'Relevance: ${(result.score * 100).toStringAsFixed(1)}%',
                 style: TextStyle(
                   fontSize: 12,
-                  color: Colors.grey.shade600,
+                  color: DreamscapeColors.textSecondary,
                 ),
               ),
               const SizedBox(width: 16),
@@ -535,7 +540,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
           : const Icon(Icons.psychology, size: 14),
       label: Text(isAnalysing ? 'Analysing...' : 'Analyse'),
       style: TextButton.styleFrom(
-        foregroundColor: const Color(0xFF34A853),
+        foregroundColor: DreamscapeColors.amethystSmoke,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         textStyle: const TextStyle(fontSize: 12),
       ),
@@ -588,7 +593,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.psychology, color: Color(0xFF34A853)),
+                  Icon(Icons.psychology, color: DreamscapeColors.amethystSmoke),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -596,6 +601,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                       style: GoogleFonts.poppins(
                         fontSize: 20,
                         fontWeight: FontWeight.w600,
+                        color: DreamscapeColors.darkAmethyst,
                       ),
                     ),
                   ),
@@ -610,20 +616,20 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFFF8E1),
+                  color: DreamscapeColors.lilac.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.amber.shade200),
+                  border: Border.all(color: DreamscapeColors.lilac.withValues(alpha: 0.3)),
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.info_outline, size: 16, color: Colors.amber.shade700),
+                    Icon(Icons.info_outline, size: 16, color: DreamscapeColors.dustyGrape),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         response['disclaimer'] ?? 'For entertainment purposes only.',
                         style: TextStyle(
                           fontSize: 12,
-                          color: Colors.amber.shade900,
+                          color: DreamscapeColors.darkAmethyst,
                         ),
                       ),
                     ),
@@ -633,11 +639,21 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
               const SizedBox(height: 16),
               Flexible(
                 child: SingleChildScrollView(
-                  child: SelectableText(
-                    response['analysis'] ?? 'No analysis available.',
-                    style: const TextStyle(
-                      fontSize: 14,
-                      height: 1.6,
+                  child: MarkdownBody(
+                    data: response['analysis'] ?? 'No analysis available.',
+                    styleSheet: MarkdownStyleSheet(
+                      p: TextStyle(fontSize: 14, height: 1.6, color: DreamscapeColors.textPrimary),
+                      h1: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: DreamscapeColors.darkAmethyst),
+                      h2: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: DreamscapeColors.dustyGrape),
+                      h3: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: DreamscapeColors.amethystSmoke),
+                      strong: TextStyle(fontWeight: FontWeight.bold, color: DreamscapeColors.darkAmethyst),
+                      em: TextStyle(fontStyle: FontStyle.italic, color: DreamscapeColors.textPrimary),
+                      listBullet: TextStyle(color: DreamscapeColors.amethystSmoke),
+                      code: TextStyle(
+                        backgroundColor: DreamscapeColors.lilac.withValues(alpha: 0.1),
+                        color: DreamscapeColors.darkAmethyst,
+                        fontFamily: 'monospace',
+                      ),
                     ),
                   ),
                 ),
@@ -715,7 +731,7 @@ class _DreamDetailDialogState extends State<_DreamDetailDialog> {
           children: [
             Row(
               children: [
-                const Icon(Icons.nights_stay, color: Color(0xFF4285F4)),
+                Icon(Icons.nights_stay, color: DreamscapeColors.dustyGrape),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
@@ -723,6 +739,7 @@ class _DreamDetailDialogState extends State<_DreamDetailDialog> {
                     style: GoogleFonts.poppins(
                       fontSize: 20,
                       fontWeight: FontWeight.w600,
+                      color: DreamscapeColors.darkAmethyst,
                     ),
                   ),
                 ),
@@ -738,7 +755,7 @@ class _DreamDetailDialogState extends State<_DreamDetailDialog> {
               'Dream ID: ${widget.result.dreamId}',
               style: TextStyle(
                 fontSize: 12,
-                color: Colors.grey.shade600,
+                color: DreamscapeColors.textSecondary,
               ),
             ),
             const SizedBox(height: 8),
@@ -746,26 +763,29 @@ class _DreamDetailDialogState extends State<_DreamDetailDialog> {
               'Relevance Score: ${(widget.result.score * 100).toStringAsFixed(2)}%',
               style: TextStyle(
                 fontSize: 12,
-                color: Colors.grey.shade600,
+                color: DreamscapeColors.textSecondary,
               ),
             ),
             const SizedBox(height: 16),
             Flexible(
               child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? Center(child: CircularProgressIndicator(
+                      valueColor: AlwaysStoppedAnimation<Color>(DreamscapeColors.dustyGrape),
+                    ))
                   : _error != null
                       ? Center(
                           child: Text(
                             'Error: $_error',
-                            style: TextStyle(color: Colors.red.shade700),
+                            style: TextStyle(color: DreamscapeColors.amethystSmoke),
                           ),
                         )
                       : SingleChildScrollView(
                           child: SelectableText(
                             _fullText ?? widget.result.snippet,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 16,
                               height: 1.6,
+                              color: DreamscapeColors.textPrimary,
                             ),
                           ),
                         ),

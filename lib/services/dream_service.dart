@@ -10,8 +10,6 @@ class DreamService {
     final callable = _functions.httpsCallable('bm25_search');
     final result = await callable.call({'query': query, 'top_k': topK});
 
-    print("dream search result: ${result.data}");
-
     if (result.data['error'] != null) {
       throw Exception(result.data['error']);
     }
