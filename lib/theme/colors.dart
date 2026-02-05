@@ -1,47 +1,39 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 
-/// Dreamscape color palette
-/// Purple gradient theme inspired by dreams and mystique
+/// Dreamscape color palette - Liquid Glass Dark Mode
+/// Purple gradient theme for translucent, layered surfaces
 class DreamscapeColors {
   DreamscapeColors._();
 
-  // Core gradient colors
-  static const Color darkAmethyst = Color(0xFF231942);
-  static const Color dustyGrape = Color(0xFF5E548E);
-  static const Color amethystSmoke = Color(0xFF9F86C0);
-  static const Color lilac = Color(0xFFBE95C4);
-  static const Color pinkOrchid = Color(0xFFE0B1CB);
+  // Core color palette (no gradients, clean blocks)
+  static const Color darkAmethyst = Color(0xFF231942);    // Deep purple - backgrounds
+  static const Color dustyGrape = Color(0xFF5E548E);      // Medium purple - blurred panels
+  static const Color amethystSmoke = Color(0xFF9F86C0);   // Light purple - glass highlights
+  static const Color lilac = Color(0xFFBE95C4);           // Lighter purple - accents
+  static const Color pinkOrchid = Color(0xFFE0B1CB);      // Pink-purple - primary accents, logo
 
-  // Derived colors for UI elements
-  static const Color background = Color(0xFFFAFAFA);
-  static const Color cardBackground = Colors.white;
-  static const Color textPrimary = Color(0xFF1A1A1A);
-  static const Color textSecondary = Color(0xFF757575);
-  static const Color border = Color(0xFFE0E0E0);
-
-  /// Creates a linear gradient using the dreamscape colors
-  static LinearGradient get logoGradient => const LinearGradient(
-        colors: [
-          darkAmethyst,
-          dustyGrape,
-          amethystSmoke,
-          lilac,
-          pinkOrchid,
-        ],
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-      );
-
-  /// Alternative horizontal gradient
-  static LinearGradient get horizontalGradient => const LinearGradient(
-        colors: [
-          darkAmethyst,
-          dustyGrape,
-          amethystSmoke,
-          lilac,
-          pinkOrchid,
-        ],
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-      );
+  // UI element colors for dark mode
+  static const Color background = Color(0xFF0F0B1A);      // Very dark purple, almost black
+  static const Color surfaceDark = Color(0xFF1A1332);     // Dark surface
+  static const Color surfaceMedium = Color(0xFF231942);   // Medium surface (darkAmethyst)
+  
+  // Text colors for readability on dark background
+  static const Color textPrimary = Color(0xFFF5F5F5);     // Almost white
+  static const Color textSecondary = Color(0xFFBEBEBE);   // Light gray
+  static const Color textTertiary = Color(0xFF9F86C0);    // Amethyst smoke for hints
+  
+  // Glass effect colors
+  static const Color glassDark = Color(0x40231942);       // Translucent dark amethyst
+  static const Color glassMedium = Color(0x605E548E);     // Translucent dusty grape
+  static const Color glassLight = Color(0x409F86C0);      // Translucent amethyst smoke
+  
+  // Border and divider colors
+  static const Color borderSubtle = Color(0x30BE95C4);    // Very subtle lilac
+  static const Color borderAccent = Color(0x60E0B1CB);    // Semi-transparent pink orchid
+  
+  // Shadow colors
+  static const Color shadowDark = Color(0x40000000);      // Soft dark shadow
+  static const Color glowPink = Color(0x30E0B1CB);        // Soft pink glow
 }
+
