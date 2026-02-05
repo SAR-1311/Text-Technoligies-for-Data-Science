@@ -1,4 +1,7 @@
 from google.cloud.sql.connector import Connector
+from typing import Optional
+import time
+import os
 
 # ---------------------------------------------------------------------
 # Connection Pool - reuse connections across warm invocations

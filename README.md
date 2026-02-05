@@ -220,3 +220,40 @@ The GIN index enables O(1) term lookups, avoiding full table scans.
 ## License
 
 Private project.
+
+## Documentation
+
+- [API Reference](API.md) - Complete API documentation for all Firebase Functions
+- [Testing Guide](TESTING.md) - Comprehensive testing documentation
+- [Contributing](CONTRIBUTING.md) - Development guidelines and workflow
+- [Changelog](CHANGELOG.md) - Version history and release notes
+- [Test Status](TEST_STATUS.md) - Current status of test suite
+- [Implementation Summary](IMPLEMENTATION_SUMMARY.md) - Overview of completed work
+
+## Test Suite
+
+The project includes a comprehensive test suite:
+
+### Backend Tests (Python)
+- **bm25.py**: 28 tests ✅ (100% passing)
+- **db_utils.py**: 8 tests ⚠️ (needs Cloud SQL mock)
+- **main.py**: 33 tests ⚠️ (needs Firebase Admin mock)
+
+Run with:
+```bash
+cd functions
+pytest tests/ -v
+```
+
+### Frontend Tests (Flutter)
+- **Models**: 7 tests ✅ (100% passing)
+- **Services**: Not yet implemented
+- **Widgets**: Not yet implemented
+
+Run with:
+```bash
+flutter test
+```
+
+See [TESTING.md](TESTING.md) for detailed testing guide.
+
