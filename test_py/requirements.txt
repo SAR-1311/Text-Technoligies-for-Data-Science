@@ -1,0 +1,4 @@
+# Requirements for REST API integration tests
+
+pytest>=7.4.0
+requests>=2.31.0

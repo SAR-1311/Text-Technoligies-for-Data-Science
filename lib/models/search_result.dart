@@ -16,4 +16,12 @@ class SearchResult {
       snippet: map['snippet'] ?? '',
     );
   }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'dream_id': dreamId,
+      'score': score,
+      'snippet': snippet,
+    };
+  }
 }

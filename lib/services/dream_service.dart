@@ -10,8 +10,6 @@ class DreamService {
     final callable = _functions.httpsCallable('bm25_search');
     final result = await callable.call({'query': query, 'top_k': topK});
 
-    print("dream search result: ${result.data}");
-
     if (result.data['error'] != null) {
       throw Exception(result.data['error']);
     }
@@ -47,6 +45,26 @@ class DreamService {
   static Future<Map<String, dynamic>> listDreams({int limit = 20, int offset = 0}) async {
     final callable = _functions.httpsCallable('list_dreams');
     final result = await callable.call({'limit': limit, 'offset': offset});
+    return Map<String, dynamic>.from(result.data);
+  }
+
+  static Future<Map<String, dynamic>> analyseDream(String dreamId) async {
+    // Note: analyse_dream uses europe-west4 for Gemini
+    final callable = FirebaseFunctions.instanceFor(region: 'europe-west4')
+        .httpsCallable('analyse_dream');
+    final result = await callable.call({'dream_id': dreamId});
+    return Map<String, dynamic>.from(result.data);
+  }
+
+  static Future<Map<String, dynamic>> getRandomDream() async {
+    final callable = _functions.httpsCallable('random_dream');
+    final result = await callable.call({});
+    return Map<String, dynamic>.from(result.data);
+  }
+
+  static Future<Map<String, dynamic>> getDreamCount() async {
+    final callable = _functions.httpsCallable('get_dream_count');
+    final result = await callable.call({});
     return Map<String, dynamic>.from(result.data);
   }
 }

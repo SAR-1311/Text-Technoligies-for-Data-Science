@@ -338,118 +338,66 @@ def get_entries_count_http(req: https_fn.Request):
             mimetype="application/json",
         )
     except Exception as e:
-        return https_fn.Response(
-            json.dumps({"error": str(e)}),
-            mimetype="application/json",
-            status=500,
-        )
+        return {"error": f"Failed to list dreams: {e}"}
 
 
-#################################################################
-# GEMINI DREAM PSYCHOANALYSIS  ✅ NEW TASK
-#################################################################
+@https_fn.on_call(
+    region="europe-west3",
+    secrets=["INSTANCE_CONNECTION_NAME", "DB_USER", "DB_PASS", "DB_NAME"],
+    memory=256,
+    timeout_sec=30,
+)
+def random_dream(req: https_fn.CallableRequest):
+    """
+    Get a random dream from the database.
+    Call with: {} (no parameters required)
+    Returns: { "dream_id": "...", "text": "...", "snippet": "..." }
+    """
+    try:
+        conn = get_connection()
+        cur = conn.cursor()
+        try:
+            # Use PostgreSQL's RANDOM() to get a random dream
+            cur.execute(
+                "SELECT dream_id, text FROM dreamscape ORDER BY RANDOM() LIMIT 1;"
+            )
+            row = cur.fetchone()
 
-# @https_fn.on_call(
-#     region="europe-west3",
-#     secrets=[
-#         "GEMINI_API_KEY",
-#         "INSTANCE_CONNECTION_NAME",
-#         "DB_USER",
-#         "DB_PASS",
-#         "DB_NAME",
-#     ],
-#     memory=512,
-#     timeout_sec=60,
-# )
-# def analyse_dream(req: https_fn.CallableRequest):
-#     """
-#     Call with: { "id": "<dream_id>" }
-#     """
+            if row is None:
+                return {"error": "No dreams found in database."}
 
-#     data = req.data or {}
-#     dream_id = str(data.get("id", "")).strip()
+            text = row[1] or ""
+            return {
+                "dream_id": str(row[0]),
+                "text": text,
+                "snippet": (text[:200] + "…") if len(text) > 200 else text
+            }
+        finally:
+            cur.close()
+    except Exception as e:
+        return {"error": f"Failed to get random dream: {e}"}
 
-#     if not dream_id:
-#         return {"error": "Dream id is required."}
 
-#     try:
-#         # ✅ Create Gemini client HERE (secrets are now available)
-#         api_key = os.environ.get("GEMINI_API_KEY")
-#         if not api_key:
-#             return {"error": "Gemini API key not configured."}
-
-#         client = genai.Client(api_key=api_key)
-
-#         with db_cursor() as cur:
-#             cur.execute(
-#                 """
-#                 SELECT id, title, text, analysis
-#                 FROM dreamscape
-#                 WHERE id = %s
-#                 """,
-#                 (dream_id,),
-#             )
-#             row = cur.fetchone()
-
-#             if not row:
-#                 return {"error": f"Dream not found for id={dream_id}"}
-
-#             dream_id, title, text, cached_analysis = row
-
-#             # Return cached analysis if exists
-#             if cached_analysis and cached_analysis.strip():
-#                 return {
-#                     "id": dream_id,
-#                     "analysis": cached_analysis,
-#                     "cached": True,
-#                 }
-
-#             title = title or ""
-#             text = text or ""
-
-#             prompt = f"""
-# You are a supportive psychology-informed assistant.
-
-# Analyze the dream below and provide:
-# 1) Key themes and symbols
-# 2) Possible emotions or stressors (non-diagnostic)
-# 3) Three reflective questions
-# 4) Gentle grounding advice
-# 5) Two-line summary
-
-# Rules:
-# - No medical diagnosis
-# - Avoid certainty
-# - Be empathetic
-
-# Dream title: {title}
-# Dream text: {text}
-# """
-
-#             response = client.models.generate_content(
-#                 model="gemini-1.5-flash",
-#                 contents=prompt,
-#             )
-
-#             analysis = (response.text or "").strip()
-#             if not analysis:
-#                 analysis = "Unable to generate analysis."
-
-#             cur.execute(
-#                 """
-#                 UPDATE dreamscape
-#                 SET analysis = %s,
-#                     analysed_at = NOW()
-#                 WHERE id = %s
-#                 """,
-#                 (analysis, dream_id),
-#             )
-
-#         return {
-#             "id": dream_id,
-#             "analysis": analysis,
-#             "cached": False,
-#         }
-
-#     except Exception as e:
-#         return {"error": f"Analysis failed: {str(e)}"}
+@https_fn.on_call(
+    region="europe-west3",
+    secrets=["INSTANCE_CONNECTION_NAME", "DB_USER", "DB_PASS", "DB_NAME"],
+    memory=256,
+    timeout_sec=30,
+)
+def get_dream_count(req: https_fn.CallableRequest):
+    """
+    Get the total count of dreams in the database.
+    Call with: {} (no parameters required)
+    Returns: { "count": <number> }
+    """
+    try:
+        conn = get_connection()
+        cur = conn.cursor()
+        try:
+            cur.execute("SELECT COUNT(*) FROM dreamscape;")
+            count = cur.fetchone()[0]
+            return {"count": count}
+        finally:
+            cur.close()
+    except Exception as e:
+        return {"error": f"Failed to get dream count: {e}"}
