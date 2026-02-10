@@ -1,124 +1,80 @@
+import os
+from contextlib import contextmanager
+
+import sqlalchemy
+from sqlalchemy.pool import QueuePool
 from google.cloud.sql.connector import Connector
 
-# ---------------------------------------------------------------------
-# Connection Pool - reuse connections across warm invocations
-# ---------------------------------------------------------------------
-
-# Global connector - created once, reused across all requests
-_connector: Optional[Connector] = None
-
-# Cached connection for warm invocations
-_cached_conn = None
-_conn_created_at: float = 0
-_CONN_MAX_AGE = 600  # Keep connection alive for 10 minutes
+_engine = None
+_connector = None
 
 
-def _get_connector() -> Connector:
-    """Lazy-init connector (created once per container lifecycle)."""
-    global _connector
-    if _connector is None:
-        # Use default settings - the connector handles auth efficiently
-        _connector = Connector()
-    return _connector
-
-
-def get_connection():
+def _init_engine():
     """
-    Get a cached database connection.
+    Cloud SQL Postgres connection using Cloud SQL Python Connector + SQLAlchemy pool.
 
-    Key optimizations:
-    - Reuses connection across warm invocations (10 min TTL)
-    - Skips health check if connection is fresh (< 30 sec old)
-    - Only creates new connection when necessary
-
-    Warm invocation: ~1-5ms (cached connection)
-    Cold start: ~2-5s (new connection + auth)
+    Expected env vars (Firebase secrets):
+      - INSTANCE_CONNECTION_NAME   e.g. project:region:instance
+      - DB_USER
+      - DB_PASS
+      - DB_NAME
     """
-    global _cached_conn, _conn_created_at
+    global _engine, _connector
 
-    now = time.time()
+    if _engine is not None:
+        return _engine
 
-    # Fast path: reuse existing connection if still valid
-    if _cached_conn is not None:
-        age = now - _conn_created_at
+    _connector = Connector()
 
-        if age < _CONN_MAX_AGE:
-            # Skip health check if connection is fresh (< 30 sec)
-            if age < 30:
-                return _cached_conn
+    # Read from env (Firebase secrets)
+    instance_connection_name = os.environ.get("INSTANCE_CONNECTION_NAME") or "dreamscape-f5bcc:europe-west3:dreamscape"
+    db_user = os.environ.get("DB_USER") or "postgres"
+    db_pass = os.environ.get("DB_PASS") or "HhdKNR?9l^:%Tc=+"
+    db_name = os.environ.get("DB_NAME") or "dreamscape"
 
-            # Otherwise do a quick health check
-            try:
-                cur = _cached_conn.cursor()
-                cur.execute("SELECT 1")
-                cur.fetchone()
-                cur.close()
-                return _cached_conn
-            except Exception:
-                # Connection is dead, clean up and recreate
-                try:
-                    _cached_conn.close()
-                except Exception:
-                    pass
-                _cached_conn = None
+    def getconn():
+        return _connector.connect(
+            instance_connection_name,
+            "pg8000",
+            user=db_user,
+            password=db_pass,
+            db=db_name,
+        )
 
-    # Create new connection (cold path)
-    instance = os.environ.get("INSTANCE_CONNECTION_NAME", "")
-    user = os.environ.get("DB_USER", "")
-    password = os.environ.get("DB_PASS", "")
-    db = os.environ.get("DB_NAME", "")
-
-    if not all([instance, user, password, db]):
-        raise RuntimeError(f"Missing database credentials. Have: instance={bool(instance)}, user={bool(user)}, pass={bool(password)}, db={bool(db)}")
-
-    print(f"[CloudSQL] Creating new connection to {instance}...")
-    start = time.time()
-
-    conn = _get_connector().connect(
-        instance_connection_string=instance,
-        driver="pg8000",
-        user=user,
-        password=password,
-        db=db,
+    _engine = sqlalchemy.create_engine(
+        "postgresql+pg8000://",
+        creator=getconn,
+        poolclass=QueuePool,
+        pool_size=5,
+        max_overflow=2,
+        pool_timeout=30,
+        pool_recycle=1800,
+        pool_pre_ping=True,
     )
 
-    elapsed = time.time() - start
-    print(f"[CloudSQL] Connection established in {elapsed:.2f}s")
-
-    _cached_conn = conn
-    _conn_created_at = now
-    return conn
+    return _engine
 
 
+@contextmanager
+def db_connection():
+    engine = _init_engine()
+    conn = engine.raw_connection()
 
-# local testing
-# 
-import sqlite3
-class DBManager:
-    def __init__(self, db_name='app_db.db'):
-        self.connection = sqlite3.connect(db_name)
-        self.cursor = self.connection.cursor()
-        self.create_tables()
-
-
-    def create_tables(self):
-        self.cursor.execute('''
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT NOT NULL,
-                dream TEXT NOT NULL,
-                timestamp DATETIME DEFAULT NULL
-            )
-        ''')
-        self.connection.commit()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
-    def add_entry(self, username, dream, timestamp=None):
-        self.cursor.execute('''
-            INSERT INTO users (username, dream, timestamp) VALUES (?, ?, ?)
-        ''', (username, dream, timestamp))
-        self.connection.commit()
-
-
-    def close(self):
-        self.connection.close()
+@contextmanager
+def db_cursor():
+    with db_connection() as conn:
+        cur = conn.cursor()
+        try:
+            yield cur
+        finally:
+            cur.close()

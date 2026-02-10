@@ -59,3 +59,91 @@
 //     );
 //   }
 // }
+//import 'package:flutter/material.dart';
+//import '../services/dreams_service.dart';
+//import '../models/dream.dart';
+//Future<void> _showAnalysis(
+//  BuildContext context,
+//  String dreamId,
+//) async {
+  // Loading spinner
+//  showDialog(
+//   context: context,
+//    barrierDismissible: false,
+//    builder: (_) => const Center(child: CircularProgressIndicator()),
+//  );
+
+//  try {
+//    final analysis = await DreamsService.analyseDream(dreamId);
+
+//    Navigator.pop(context); // close loading
+
+//    showDialog(
+//      context: context,
+//      builder: (_) => AlertDialog(
+//        title: const Text("Dream Analysis"),
+//        content: SingleChildScrollView(
+//          child: Text(analysis),
+//        ),
+//        actions: [
+//          TextButton(
+//            onPressed: () => Navigator.pop(context),
+//            child: const Text("Close"),
+//          ),
+//        ],
+//      ),
+//    );
+//  } catch (e) {
+//    Navigator.pop(context);
+
+//    showDialog(
+//      context: context,
+//      builder: (_) => AlertDialog(
+//        title: const Text("Error"),
+//        content: Text(e.toString()),
+//        actions: [
+//          TextButton(
+//            onPressed: () => Navigator.pop(context),
+//            child: const Text("Close"),
+//          ),
+//        ],
+//      ),
+//    );
+//  }
+//}
+//ListView.builder(
+//  itemCount: dreams.length,
+//  itemBuilder: (context, index) {
+//    final Dream dream = dreams[index];
+//Card(
+//  margin: const EdgeInsets.all(8),
+//  child: Padding(
+//    padding: const EdgeInsets.all(12),
+//    child: Column(
+//      crossAxisAlignment: CrossAxisAlignment.start,
+//      children: [
+//        Text(
+//          dream.title,
+//          style: Theme.of(context).textTheme.titleMedium,
+//        ),
+//        const SizedBox(height: 6),
+//        Text(
+//          dream.text,
+//          maxLines: 3,
+//          overflow: TextOverflow.ellipsis,
+//        ),
+        // ✅ ADD THIS PART
+//        const SizedBox(height: 12),
+//        Align(
+//          alignment: Alignment.centerRight,
+//          child: ElevatedButton.icon(
+//            icon: const Icon(Icons.psychology),
+//            label: const Text("Psychoanalyse"),
+//            onPressed: () =>
+//                _showAnalysis(context, dream.id),
+//          ),
+//        ),
+//      ],
+//    ),
+//  ),
+//);
