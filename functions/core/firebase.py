@@ -1,4 +1,5 @@
 from firebase_admin import initialize_app, firestore, credentials
+from datetime import datetime, timezone
 
 
 class FirebaseDB:
@@ -50,6 +51,26 @@ class FirebaseDB:
     def get_doc_earliest(cls):
         cls._init()
         return int(cls.get_live_data_doc_dict().get("earliest").timestamp())
+
+    @classmethod
+    def get_doc_db_count_cache(cls):
+        """returns cached count and cached timestamp"""
+        cls._init()
+        docref = cls.get_scraper_data().document("db_count_cache")
+        docdict = docref.get().to_dict()
+        count = docdict.get("count", 0)
+        timestamp = docdict.get("update_time").timestamp()
+
+        return count, timestamp
+
+    @classmethod
+    def set_doc_db_count_cache(cls, count, newT):
+        cls._init()
+        docref = cls.get_scraper_data().document("db_count_cache")
+        docref.set({
+            "count": count, 
+            "update_time": datetime.fromtimestamp(newT, tz=timezone.utc)
+            })
 
 
 
