@@ -228,3 +228,86 @@ def bm25_search_full_scan(
         },
         "results": [hit.__dict__ for hit in results],
     }
+
+
+def vector_search(conn, query_vec_str, top_k=20):
+    with conn.cursor() as cur:
+        sql = """
+        SELECT dream_id, content,
+               1 - (embedding <=> %s) AS similarity
+        FROM dreamscape
+        WHERE embedding IS NOT NULL
+        ORDER BY embedding <=> %s
+        LIMIT %s;
+        """
+        cur.execute(sql, (query_vec_str, query_vec_str, top_k))
+        out = []
+        for row in cur.fetchall():
+            dream_id = str(row[0])
+            content = row[1] or ""
+            sim = float(row[2])
+
+            out.append({
+                "dream_id": dream_id,
+                "similarity": sim,
+                "snippet": content[:200] + ("…" if len(content) > 200 else "")
+            })
+        return out
+
+
+
+def hybrid_search(conn, query, top_k=20):
+    lex_k = 50
+    vec_k = 50
+    alpha = 0.5 #equally weight them i guess
+    #buh25
+    lex = bm25_search_indexed(
+        conn,
+        query=query,
+        table="dreamscape",
+        top_k=lex_k,
+    ).get("results", [])
+
+    #vectuh
+    qvec = embed(query) #need to make embed function
+    qvec_str = pgvector(qvec) #function that converts vector to postgres vector 
+    vec = vector_search(conn, qvec_str, top_k=vec_k)
+
+    merged = {}
+    max_lex = max([r.get("score", 0.0) for r in lex], default=1.0) or 1.0
+    for r in lex:
+        id = r["dream_id"]
+        merged[id] = {
+            "dream_id": id,
+            "score": (float(r.get("score", 0.0)) / max_lex) * alpha,
+            "snippet": r.get("snippet", ""),
+            "lex_score": float(r.get("score", 0.0)),
+            "semantic_similarity": None,
+        }
+    for r in vec:
+        id = r["dream_id"]
+        sim = float(r.get("similarity", 0.0))
+        sim01 = max(0.0, min(1.0, sim))
+
+        if id not in merged:
+            merged[id] = {
+                "dream_id": id,
+                "score": 0.0,
+                "snippet": r.get("snippet", ""),
+                "lex_score": 0.0,
+                "semantic_similarity": sim,
+            }
+        else:
+            merged[id]["semantic_similarity"] = sim
+            if not merged[id].get("snippet"):
+                merged[id]["snippet"] = r.get("snippet", "")
+
+        merged[id]["score"] += (1.0 - alpha) * sim01
+
+    results = sorted(merged.values(), key=lambda x: x["score"], reverse=True)[:top_k]
+
+    return {
+        "query": query,
+        "method": "hybrid",
+        "results": results,
+    }
