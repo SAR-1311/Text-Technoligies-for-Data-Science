@@ -124,3 +124,8 @@ def get_dream_count(req: https_fn.CallableRequest):
 
     return total_scraped
 
+
+@https_fn.on_request(region="europe-west3")
+def search(req: https_fn.CallableRequest):
+
+    pass
