@@ -106,10 +106,10 @@ def get_newest_dreams(req: https_fn.Request):
 
 
 @https_fn.on_request(region="europe-west3")
-def add_dream(req: https_fn.CallableRequest):
+def add_dream(req: https_fn.Request):
 
     # Get the title, body, content, subreddit, created_utc, date, score, author, num_comments, url, over_18 from the request data
-    data = req.data or {}
+    data = req.get_json(silent=True) or {}
     title = data.get("title", "")
     body = data.get("body", "")
     content = data.get("content", "")
@@ -139,21 +139,47 @@ def add_dream(req: https_fn.CallableRequest):
     )
 
     # Add the dream to the pipeline
-    add_dream_pipeline([dream])
+    try:
+        add_dream_pipeline([dream])
+        return https_fn.Response(
+            json.dumps({"dream_id": dream.dream_id}),
+            mimetype="application/json",
+        )
+    except Exception as e:
+        return https_fn.Response(
+            json.dumps({"error": str(e)}),
+            status=500,
+            mimetype="application/json",
+        )
 
 
 @https_fn.on_request(region="europe-west3")
-def delete_dream(req: https_fn.CallableRequest):
+def delete_dream(req: https_fn.Request):
 
     # Get the data from the request
-    data = req.data or {}
+    data = req.get_json(silent=True) or {}
     dream_id = data.get("dream_id", "")
 
     if not dream_id or not dream_id.strip():
-        return {"error": "dream_id parameter is required."}
+        return https_fn.Response(
+            json.dumps({"error": "dream_id parameter is required."}),
+            status=400,
+            mimetype="application/json",
+        )
 
     # Delete the dream from the sql
-    delete_dream_from_sql(dream_id)
+    try:
+        delete_dream_from_sql(dream_id)
+        return https_fn.Response(
+            json.dumps({"dream_id": dream_id, "deleted": True}),
+            mimetype="application/json",
+        )
+    except Exception as e:
+        return https_fn.Response(
+            json.dumps({"error": str(e)}),
+            status=500,
+            mimetype="application/json",
+        )
 
 
 @https_fn.on_request(region="europe-west3")
@@ -198,6 +224,60 @@ def search(req: https_fn.CallableRequest):
 
     # Pass in the query and other params
     return search_fn(search_params)
+
+
+@https_fn.on_call(region="europe-west3")
+def find_related_dreams(req: https_fn.CallableRequest):
+    """
+    Find dreams semantically similar to a given dream using pgvector cosine distance.
+    Call with: { "dream_id": "<uuid>", "top_k": 8 }
+    Returns:   { "dream_id": "<uuid>", "results": [{ "dream_id", "similarity", "snippet" }] }
+    """
+    data = req.data or {}
+    dream_id = str(data.get("dream_id", "")).strip()
+    top_k = int(data.get("top_k", 8))
+
+    if not dream_id:
+        return {"error": "dream_id is required."}
+    if top_k < 1 or top_k > 50:
+        return {"error": "top_k must be between 1 and 50."}
+
+    try:
+        with db_cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    d.dream_id::text,
+                    1 - (d.embedding <=> root.embedding)  AS similarity,
+                    LEFT(d.content, 200)                  AS snippet
+                FROM dreamscape d
+                CROSS JOIN (
+                    SELECT embedding
+                    FROM   dreamscape
+                    WHERE  dream_id = %s
+                    AND    embedding IS NOT NULL
+                ) AS root
+                WHERE d.dream_id != %s
+                  AND d.embedding IS NOT NULL
+                ORDER BY d.embedding <=> root.embedding
+                LIMIT %s;
+                """,
+                (dream_id, dream_id, top_k),
+            )
+            rows = cur.fetchall()
+
+        results = [
+            {
+                "dream_id": str(row[0]),
+                "similarity": float(row[1]),
+                "snippet": (row[2] or "") + ("…" if len(row[2] or "") >= 200 else ""),
+            }
+            for row in rows
+        ]
+        return {"dream_id": dream_id, "results": results}
+
+    except Exception as e:
+        return {"error": f"find_related_dreams failed: {e}"}
 
 
 @https_fn.on_call(region="europe-west3")

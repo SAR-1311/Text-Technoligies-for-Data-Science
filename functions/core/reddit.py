@@ -39,15 +39,20 @@ def fetch_old_dreams(start_before=None, max_posts=95) -> tuple[list[Dream], int 
             params["before"] = before
 
         # Get the reddit response data
-        response = requests.get(base_url, params=params)
+        response = requests.get(base_url, params=params, timeout=30)
         response.raise_for_status()
         data = response.json()
-    
+
 
         # If there is no dream data break
         response_data = data.get("data", [])
         if not response_data:
             break
+
+        # Always advance before from the last item in the batch so pagination
+        # moves forward even if all dreams in this batch fail to parse.
+        batch_min_utc = min(d["created_utc"] for d in response_data)
+        next_before = batch_min_utc - 1
 
         # Loop through the response dream data
         for dream_data in response_data:
@@ -55,7 +60,7 @@ def fetch_old_dreams(start_before=None, max_posts=95) -> tuple[list[Dream], int 
             # If the created is before the start time skip
             if dream_data["created_utc"] == before:
                 continue
-            
+
             try:
                 dream = Dream.from_response(dream_data)
             except:
@@ -64,11 +69,12 @@ def fetch_old_dreams(start_before=None, max_posts=95) -> tuple[list[Dream], int 
             # If the dream is None skip
             if dream is None:
                 continue
-            
+
             # Add the dream to the list of dreams
             all_dreams.append(dream)
-            before = dream_data["created_utc"] - 1
-            print(before, len(all_dreams), max_posts)
+            print(dream_data["created_utc"], len(all_dreams), max_posts)
+
+        before = next_before
 
         print(f"sleep {COOL_DOWN}")
         time.sleep(COOL_DOWN)

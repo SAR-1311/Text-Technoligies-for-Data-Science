@@ -80,5 +80,14 @@ class DreamService {
     final result = await callable.call({});
     return Map<String, dynamic>.from(result.data);
   }
+
+  static Future<Map<String, dynamic>> findRelatedDreams(
+    String dreamId, {
+    int topK = 8,
+  }) async {
+    final callable = _functions.httpsCallable('find_related_dreams');
+    final result = await callable.call({'dream_id': dreamId, 'top_k': topK});
+    return Map<String, dynamic>.from(result.data);
+  }
 }
 
