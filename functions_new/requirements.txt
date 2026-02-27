@@ -1,0 +1,12 @@
+firebase-functions
+firebase-admin
+google-genai
+google-cloud-secret-manager
+pg8000
+cloud-sql-python-connector[pg8000]
+pymysql
+psycopg2-binary
+Flask==3.0.*
+SQLAlchemy==2.0.*
+numpy
+#pg8000 #==1.30.*
