@@ -1,15 +1,34 @@
 import datetime
+import uuid
 
 from firebase_functions import https_fn, scheduler_fn, logger
 
 from datetime import datetime, timezone
+
+from functions_new.core.dream import Dream
 from functions_new.core.llm import get_dream_embeddings
 from functions_new.core.paths import live_scrape_doc_path
 from functions_new.core.reddit import fetch_old_dreams
-from functions_new.core.sql import add_dreams_to_sql
+from functions_new.core.sql import add_dreams_to_sql, delete_dream_from_sql
 from functions_new.core.utils import time2timestr
 
 
+
+def add_dream_pipeline(dreams: list[Dream]):
+
+    # If there are no new posts return an error
+    if not dreams:
+        return https_fn.Response(f"No new dreams")
+
+    # Get the embeddings per batch of dreams
+    embeddings = get_dream_embeddings(dreams)
+
+    # Add the embeddings to the dreams
+    for dream, embedding in zip(dreams, embeddings):
+        dream.embedding = embedding
+
+    # Add the dreams to the SQL
+    add_dreams_to_sql(dreams)
 
 
 @https_fn.on_request(region="europe-west3")
@@ -28,19 +47,8 @@ def get_newest_dreams(req: https_fn.Request):
             max_posts=100,
         )
 
-        # If there are no new posts return an error
-        if not dreams:
-            return https_fn.Response(f"No new dreams")
-
-        # Get the embeddings per batch of dreams
-        embeddings = get_dream_embeddings(dreams)
-
-        # Add the embeddings to the dreams
-        for dream, embedding in zip(dreams, embeddings):
-            dream.embedding = embedding
-
-        # Add the dreams to the SQL
-        add_dreams_to_sql(dreams)
+        # Add the dream to the pipeline
+        add_dream_pipeline(dreams)
 
         # Update the earliest timestamp and total scraped in firestore
         live_scrape_doc_path.set({
@@ -53,15 +61,60 @@ def get_newest_dreams(req: https_fn.Request):
         return https_fn.Response(f"Error: {e}")
 
 
+def add_dream(req: https_fn.CallableRequest):
+
+    # Get the title, body, content, subreddit, created_utc, date, score, author, num_comments, url, over_18 from the request data
+    data = req.data or {}
+    title = data.get("title", "")
+    body = data.get("body", "")
+    content = data.get("content", "")
+    subreddit = data.get("subreddit", "dreams")
+    created_utc = data.get("created_utc", int(datetime.now(tz=timezone.utc).timestamp()))
+    date = data.get("date", datetime.now(tz=timezone.utc))
+    score = data.get("score", 0)
+    author = data.get("author", "unknown")
+    num_comments = data.get("num_comments", 0)
+    url = data.get("url", "")
+    over_18 = data.get("over_18", False)
+
+    # Create a dream object
+    dream = Dream(
+        dream_id=str(uuid.uuid4()),
+        title=title,
+        body=body,
+        content=content,
+        subreddit=subreddit,
+        created_utc=created_utc,
+        date=date,
+        score=score,
+        author=author,
+        num_comments=num_comments,
+        url=url,
+        over_18=over_18,
+    )
+
+    # Add the dream to the pipeline
+    add_dream_pipeline([dream])
 
 
-def add_dream():
-    pass
+def delete_dream(req: https_fn.CallableRequest):
+
+    # Get the data from the request
+    data = req.data or {}
+    dream_id = data.get("dream_id", "")
+
+    if not dream_id or not dream_id.strip():
+        return {"error": "dream_id parameter is required."}
+
+    # Delete the dream from the sql
+    delete_dream_from_sql(dream_id)
 
 
-def delete_dream():
-    pass
+def get_dream_count(req: https_fn.CallableRequest):
 
+    # Get the total_scraped from firestore
+    live_data = live_scrape_doc_path.get().to_dict()
+    total_scraped = live_data.get("total_scraped", 0)
 
-def get_dream_count():
-    pass
+    return total_scraped
+

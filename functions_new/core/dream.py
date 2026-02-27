@@ -39,7 +39,6 @@ class Dream:
     num_comments: int
     url: str
     over_18: bool
-    uploaded: bool
 
     # Either list[float] or None
     embedding_str: str = None
@@ -76,7 +75,6 @@ class Dream:
             num_comments=dream_data.get("num_comments"),
             url=dream_data.get("url"),
             over_18=dream_data.get("over_18"),
-            uploaded=False,
         )
 
     def to_db_insert(self):
