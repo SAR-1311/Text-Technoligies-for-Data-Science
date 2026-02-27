@@ -43,6 +43,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+/**/**/venv/
 /functions/venv/lib/python3.11/site-packages/aiofiles/tempfile/__init__.py
 /functions/venv/lib/python3.11/site-packages/aiofiles/tempfile/temptypes.py
 /functions/venv/lib/python3.11/site-packages/aiofiles/threadpool/__init__.py
