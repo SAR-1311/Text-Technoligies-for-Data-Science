@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
@@ -25,6 +24,12 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
   String? _analysingDreamId;
   int _dreamCount = 0;
   bool _loadingCount = true;
+
+  String _shortId(String id) {
+  if (id.isEmpty) return 'unknown';
+  return id.length <= 8 ? id : id.substring(0, 8);
+   }
+
 
   @override
   void initState() {
@@ -568,7 +573,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'dream/${result.dreamId.substring(0, 8)}',
+                      'dream/${_shortId(result.dreamId)}',
                       style: GoogleFonts.inter(
                         fontSize: 12,
                         color: DreamscapeColors.textTertiary,
@@ -964,3 +969,4 @@ class _DreamDetailDialogState extends State<_DreamDetailDialog> {
     );
   }
 }
+

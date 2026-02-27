@@ -1,21 +1,36 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
 import 'package:cloud_functions/cloud_functions.dart';
 import '../models/search_result.dart';
 
 class DreamService {
-  static final FirebaseFunctions _functions = FirebaseFunctions.instanceFor(
-    region: 'europe-west3',
-  );
+  static final FirebaseFunctions _functions =
+      FirebaseFunctions.instanceFor(region: 'europe-west3');
+
+  static const String _searchApi =
+      'https://dream-search-api-389379837717.europe-west3.run.app/search';
 
   static Future<List<SearchResult>> search(String query, {int topK = 20}) async {
-    final callable = _functions.httpsCallable('bm25_search');
-    final result = await callable.call({'query': query, 'top_k': topK});
+    final res = await http.post(
+      Uri.parse(_searchApi),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'query': query, 'top_k': topK, 'alpha': 0.5}),
+    );
 
-    if (result.data['error'] != null) {
-      throw Exception(result.data['error']);
+    if (res.statusCode != 200) {
+      throw Exception('Search failed: ${res.statusCode} ${res.body}');
     }
 
-    final results = List<Map<String, dynamic>>.from(result.data['results'] ?? []);
-    return results.map((r) => SearchResult.fromMap(r)).toList();
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    final raw = List<Map<String, dynamic>>.from(data['results'] ?? []);
+
+    return raw.map((r) {
+      return SearchResult.fromMap({
+        'dream_id': (r['id'] ?? '').toString(),
+        'snippet': (r['text'] ?? r['text_snippet'] ?? '').toString(),
+        'score': (r['combined_score'] ?? r['final_score'] ?? 0.0),
+      });
+    }).toList();
   }
 
   static Future<Map<String, dynamic>> addDream(String text) async {
@@ -49,10 +64,8 @@ class DreamService {
   }
 
   static Future<Map<String, dynamic>> analyseDream(String dreamId) async {
-    // Note: analyse_dream uses europe-west4 for Gemini
-    final callable = FirebaseFunctions.instanceFor(region: 'europe-west4')
-        .httpsCallable('analyse_dream');
-    final result = await callable.call({'dream_id': dreamId});
+    final callable = _functions.httpsCallable('analyse_dream');
+    final result = await callable.call({'id': dreamId});
     return Map<String, dynamic>.from(result.data);
   }
 
@@ -68,3 +81,4 @@ class DreamService {
     return Map<String, dynamic>.from(result.data);
   }
 }
+
