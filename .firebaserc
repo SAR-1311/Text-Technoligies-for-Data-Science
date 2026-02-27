@@ -1,0 +1,8 @@
+{
+  "projects": {
+    "matthewgiles@Matthews-Laptop-4 app % firebase use --add": "dreamscape-f5bcc",
+    "default": "dreamscape-f5bcc"
+  },
+  "targets": {},
+  "etags": {}
+}
