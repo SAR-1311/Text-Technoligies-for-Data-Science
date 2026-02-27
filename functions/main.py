@@ -30,10 +30,10 @@ def test_function(req: https_fn.Request) -> https_fn.Response:
 
         ds, _ = fetch_old_dreams()
         
-        FirebaseDB.get_scraper_data().document("live_data").set({
-                "earliest": datetime.fromtimestamp(datetime.now().timestamp(), tz=timezone.utc),
-                "total_scraped": 0
-            })
+        # FirebaseDB.get_scraper_data().document("live_data").set({
+        #         "earliest": datetime.fromtimestamp(datetime.now().timestamp(), tz=timezone.utc),
+        #         "total_scraped": 0
+        #     })
 
 
 
@@ -59,49 +59,68 @@ def add_dream_pipeline(dreams: list[Dream]):
 @https_fn.on_request(
     region="europe-west3",
     memory=1024,
-    timeout_sec=180,
+    timeout_sec=30,
 )
-def get_newest_dreams(req: https_fn.Request):
-    p = ""
-    t0 = time()
-    earliest = FirebaseDB.get_doc_earliest()
-    p += f"earliest got: {earliest} {time() - t0} | "
-    # Get the old posts
+def get_newest_dreams_http(req: https_fn.Request):
     try:
-        t1 = time()
-        dreams, new_earliest = fetch_old_dreams(
-            start_before=earliest,
-            #max_posts=100,
-        )
-        p += f"dreams got {time() - t1} | "
-    except Exception as e:
-        p += f"error fetvching {time() - t1} {e} |"
-
-    # Add the dream to the pipeline
-    try:
-        t2 = time()
-        #add_dream_pipeline(dreams)
-        p += f"added to db {time() - t2} | "
-    except Exception as e:
-        p += f"error writing to db {time() - t2} {e} |"
-
-    # Update the earliest timestamp and total scraped in firestore
-    try:
-        t3 = time()
-        #FirebaseDB.get_scraper_data().document("archive_data").set({
-        #    "earliest": datetime.fromtimestamp(new_earliest, tz=timezone.utc),
-        #    "total_scraped": live_data.get("total_scraped", 0) + len(dreams)
-        #})
-        p += f"meta data set {time() - t3} |"
-    except Exception as e:
-        p += f"error writing meta data {time() - t3} {e}|"
-
+        p = ""
+        t0 = time()
+        try:
+            earliest = FirebaseDB.get_doc_earliest()
+            p += f"earliest got: {earliest} @ {time() - t0}s | "
+        except Exception as e:
+            p += f"error getting earliest @ {time() - t0} {e}s | "
         
-    try:
-        return https_fn.Response(f"{p} | Found {len(dreams)} new dreams, earliest: {new_earliest} ({time2timestr(new_earliest)})")
+        # Get the old posts
+        try:
+            t1 = time()
+            dreams, new_earliest = fetch_old_dreams(start_before=earliest)
+            p += f"dreams got @ {time() - t1}s | "
+        except Exception as e:
+            p += f"error fetching dr @ {time() - t1}s {e} |"
+        
+        # Add the dream to the pipeline
+        try:
+            t2 = time()
+            add_dream_pipeline(dreams)
+            p += f"added to db @ {time() - t2}s | "
+        except Exception as e:
+            p += f"error writing to db @ {time() - t2}s {e} |"
+
+        # Update the earliest timestamp and total scraped in firestore
+        try:
+            t3 = time()
+            FirebaseDB.get_scraper_data().document("archive_data").set({
+                "earliest": datetime.fromtimestamp(new_earliest, tz=timezone.utc),
+                "total_scraped": FirebaseDB.get_total_scraped() + len(dreams)
+            })
+            p += f"meta data set @ {time() - t3}s |"
+        except Exception as e:
+            p += f"error writing meta data @ {time() - t3}s {e}|"
+
+            
+        try:
+            return https_fn.Response(f"{p} | added {len(dreams)} new dreams, earliest: {new_earliest} ({time2timestr(new_earliest)})")
+        except Exception as e:
+            p += f"error return {e}"
+            return https_fn.Response(f"err: {p}")
     except Exception as e:
-        p += f"error return {e}"
-        return https_fn.Response(f"err: {p}")
+        return https_fn.Response(f"main err {e}")
+
+
+
+@scheduler_fn.on_schedule(schedule="every 3 minutes", region="europe-west3", timeout_sec=30, memory=1024)
+def get_newest_dreams(event):
+    earliest = FirebaseDB.get_doc_earliest()
+    dreams, new_earliest = fetch_old_dreams(start_before=earliest)
+    add_dream_pipeline(dreams)
+    FirebaseDB.get_scraper_data().document("archive_data").set({
+        "earliest": datetime.fromtimestamp(new_earliest, tz=timezone.utc),
+        "total_scraped": FirebaseDB.get_total_scraped() + len(dreams)
+    })
+
+    return
+ 
 
 
 
@@ -157,20 +176,87 @@ def delete_dream(req: https_fn.CallableRequest):
 
 
 @https_fn.on_request(region="europe-west3")
-def get_db_entries_count_http(req: https_fn.Request):
+def get_dream_count_http(req: https_fn.Request):
     """
-    HTTP endpoint: returns {"count": number}
+    HTTP endpoint returns run time information
     """
+    p = ""
     try:
+        t0 = time()
+        count, lut = FirebaseDB.get_doc_db_count_cache() # load cached count and timestamp
+        p += f"cache get success {count}, {lut} @ {time()-t0}s | "
+    except Exception as e:
+        p += f"err getting cache {e} | "
+
+    deltaT = datetime.now().timestamp() - lut
+    if (deltaT) < 60: # check if its within 1 min
+        return https_fn.Response(f"{p} count: {count}, no update: {deltaT}s")
+
+    try: # update val if more than 1min
+        t0 = time()
         with db_cursor() as cur:
             cur.execute("SELECT COUNT(*) FROM dreamscape;")
             count = cur.fetchone()[0]
-        return https_fn.Response(
-            json.dumps({"count": count}),
-            mimetype="application/json",
-        )
+        p += f"success reading db {count} @ {time()-t0}s | "
     except Exception as e:
-        return {"error": f"Failed to list dreams: {e}"}
+        p += f"err reading db {e} | "
+    
+    try: # write to cache
+        FirebaseDB.set_doc_db_count_cache(count, datetime.now().timestamp())
+        return https_fn.Response(f"{p} fs update success | count: {count}, update, {deltaT}s")
+    except Exception as e:
+        return https_fn.Response(f"{p} | {e} | fs bad update.")
+    
+
+
+@https_fn.on_request(region="europe-west3")
+def get_dream_count(req: https_fn.CallableRequest):
+    """
+    internal endpoint: returns {"count": number}
+    """
+    try:
+        count, lut = FirebaseDB.get_doc_db_count_cache()
+
+        deltaT = datetime.now().timestamp() - lut
+        if (deltaT) < 60:
+            return {"count": count}
+
+        with db_cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM dreamscape;")
+            count = cur.fetchone()[0]
+
+        FirebaseDB.set_doc_db_count_cache(count, datetime.now().timestamp())
+        return {"count": count}
+
+    except Exception as e:
+        return {"error": f"Failed to retrieve dream count: {e}"}
+
+
+@https_fn.on_request(region="europe-west3")
+def search_http(req: https_fn.Request):
+
+    # The mode we are to use
+    search_mode = req.args.get("mode", "indexed")
+
+    # If not in SEARCH_MODES
+    if search_mode not in SEARCH_MODES:
+        return https_fn.Response("wrong search mode arg")
+
+    # Run the search function for the mode
+    search_fn = SEARCH_MODES[search_mode]
+
+    # Get the search params
+    search_params = SearchParams(
+        query=req.args.get("query", ""),
+        top_k=int(req.args.get("top_k", 20)),
+        batch_size=int(req.args.get("batch_size", 1000)),
+        k1=float(req.args.get("k1", 1.5)),
+        b=float(req.args.get("b", 0.75)),
+        drop_stopwords=req.args.get("drop_stopwords", "true").lower() == "true",
+    )
+
+    # Pass in the query and other params
+    return search_fn(search_params)
 
 
 @https_fn.on_request(region="europe-west3")
@@ -188,12 +274,12 @@ def search(req: https_fn.CallableRequest):
 
     # Get the search params
     search_params = SearchParams(
-        # query=req.args.get("query", ""),
-        # top_k=int(req.args.get("top_k", 20)),
-        # batch_size=int(req.args.get("batch_size", 1000)),
-        # k1=float(req.args.get("k1", 1.5)),
-        # b=float(req.args.get("b", 0.75)),
-        # drop_stopwords=req.args.get("drop_stopwords", "true").lower() == "true",
+        query=req.args.get("query", ""),
+        top_k=int(req.args.get("top_k", 20)),
+        batch_size=int(req.args.get("batch_size", 1000)),
+        k1=float(req.args.get("k1", 1.5)),
+        b=float(req.args.get("b", 0.75)),
+        drop_stopwords=req.args.get("drop_stopwords", "true").lower() == "true",
     )
 
     # Pass in the query and other params

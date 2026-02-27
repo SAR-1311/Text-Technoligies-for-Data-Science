@@ -29,7 +29,7 @@ def fetch_old_dreams(start_before=None, max_posts=95) -> tuple[list[Dream], int 
         # The params to get the reddit posts
         params = {
             "subreddit": SUBREDDIT,
-            "size": 50,
+            "size": 75,
             "sort": "desc",
             "sort_type": "created_utc",
         }
@@ -37,9 +37,11 @@ def fetch_old_dreams(start_before=None, max_posts=95) -> tuple[list[Dream], int 
         # If we have provided a start_before timestamp, add it to the params
         if before:
             params["before"] = before
+        
+        print(params)
 
         # Get the reddit response data
-        response = requests.get(base_url, params=params)
+        response = requests.get(base_url, params=params, timeout=30)
         response.raise_for_status()
         data = response.json()
     
@@ -48,6 +50,10 @@ def fetch_old_dreams(start_before=None, max_posts=95) -> tuple[list[Dream], int 
         response_data = data.get("data", [])
         if not response_data:
             break
+
+        batch_min_utc = min(int(d["created_utc"]) for d in response_data)
+        print(f"min batch utc {batch_min_utc}, batch size {len(response_data)}")
+        next_before = batch_min_utc - 1
 
         # Loop through the response dream data
         for dream_data in response_data:
@@ -58,7 +64,8 @@ def fetch_old_dreams(start_before=None, max_posts=95) -> tuple[list[Dream], int 
             
             try:
                 dream = Dream.from_response(dream_data)
-            except:
+            except Exception as e:
+                print(f"error converting from resp {e}")
                 continue
 
             # If the dream is None skip
@@ -67,8 +74,9 @@ def fetch_old_dreams(start_before=None, max_posts=95) -> tuple[list[Dream], int 
             
             # Add the dream to the list of dreams
             all_dreams.append(dream)
-            before = dream_data["created_utc"] - 1
-            print(before, len(all_dreams), max_posts)
+            #print(before, len(all_dreams), max_posts)
+
+        before = next_before
 
         print(f"sleep {COOL_DOWN}")
         time.sleep(COOL_DOWN)
@@ -77,4 +85,4 @@ def fetch_old_dreams(start_before=None, max_posts=95) -> tuple[list[Dream], int 
     return all_dreams, before
 
 if __name__ == "__main__":
-    fetch_old_dreams()
+    fetch_old_dreams(1448908104)

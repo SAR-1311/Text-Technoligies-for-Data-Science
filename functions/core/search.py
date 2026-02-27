@@ -5,9 +5,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Sequence, Tuple
 
-# from functions.bm25_ctx import bm25_search_indexed
-from .db_utils import db_cursor
-# from infra.upload_all_dreams import get_db_connection
+from .db_utils import db_cursor, db_connection
+
 
 # ---------------------------------------------------------------------
 # Constants
@@ -56,9 +55,13 @@ class SearchParams:
         query: str,
         table: str = "dreamscape",
         top_k: int = 20,
-        k1: float = 1.5,
-        b: float = 0.75,
         drop_stopwords: bool = True,
+
+        bm25_k1: float = 1.5,
+        bm25_b: float = 0.75,
+        bm25_batch: int = 1000,
+        
+        # hybrid
 
     ):
         self.query = query

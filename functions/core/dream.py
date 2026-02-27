@@ -44,21 +44,22 @@ class Dream:
         # Get the title and content
         title = dream_data.get("title", "").strip()
         content = f"{title}\n\n{txt}"
-
+ 
         return cls(
             dream_id=dream_data.get("id"),
             title=title,
             body=txt,
             content=content,
             subreddit=dream_data.get("subreddit"),
-            created_utc=int(dream_data["created_utc"]),
-            date=datetime.fromtimestamp(dream_data["created_utc"], tz=timezone.utc),
+            created_utc=float(dream_data["created_utc"]),
+            date=datetime.fromtimestamp(float(dream_data["created_utc"]), tz=timezone.utc),
             score=dream_data.get("score"),
             author=dream_data.get("author"),
             num_comments=dream_data.get("num_comments"),
             url=dream_data.get("url"),
             over_18=dream_data.get("over_18"),
         )
+
 
     def to_db_insert(self):
         return (
