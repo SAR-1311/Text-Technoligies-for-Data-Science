@@ -15,7 +15,7 @@ _connector = None
 def _init_engine():
     """
     Cloud SQL Postgres connection using Cloud SQL Python Connector + SQLAlchemy pool.
-
+    
     Expected env vars (Firebase secrets):
       - INSTANCE_CONNECTION_NAME   e.g. project:region:instance
       - DB_USER
@@ -33,7 +33,7 @@ def _init_engine():
     instance_connection_name = os.environ.get("INSTANCE_CONNECTION_NAME") or "dreamscape-f5bcc:europe-west3:dreamscape"
     db_user = os.environ.get("DB_USER") or "postgres"
     db_pass = os.environ.get("DB_PASS") or "HhdKNR?9l^:%Tc=+"
-    db_name = os.environ.get("DB_NAME") or "dreamscape"
+    db_name = "test_db" #or os.environ.get("DB_NAME")
 
     def getconn():
         return _connector.connect(

@@ -2,7 +2,8 @@ import firebase_admin
 from firebase_admin import firestore
 from firebase_functions import scheduler_fn
 import requests
-from datetime import datetime
+from datetime import datetime, timezone
+import time
 
 
 def time2timestr(timestamp):
@@ -109,7 +110,7 @@ def fetch_old_posts(subreddit, start_before=None, max_posts=100, cd=1):
 
             all_posts.append(post_data)
 
-        before = posts[-1]["created_utc"]
+        before = posts[-1]["created_utc"] - 1
         time.sleep(cd)
 
     return all_posts, before
