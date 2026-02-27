@@ -82,7 +82,8 @@ def fetch_old_posts(subreddit, start_before=None, max_posts=100, cd=1):
             break
 
         for post in posts:
-            if post["created_utc"] == before:
+            created_utc = int(post["created_utc"])
+            if created_utc == before:
                 continue
 
             txt = post.get("selftext", "").strip()
@@ -91,15 +92,14 @@ def fetch_old_posts(subreddit, start_before=None, max_posts=100, cd=1):
 
             title = post.get("title", "").strip()
             content = f"{title}\n\n{txt}"
-
             post_data = {
                 "id": post.get("id"),
                 "title": title,
                 "body": txt,
                 "content": content,
                 "subreddit": subreddit,
-                "created_utc": post["created_utc"],
-                "date": datetime.fromtimestamp(post["created_utc"], tz=timezone.utc),
+                "created_utc": created_utc,
+                "date": datetime.fromtimestamp(created_utc, tz=timezone.utc),
                 "score": post.get("score"),
                 "author": post.get("author"),
                 "num_comments": post.get("num_comments"),
@@ -116,5 +116,9 @@ def fetch_old_posts(subreddit, start_before=None, max_posts=100, cd=1):
     return all_posts, before
 
 
+
+if __name__ == "__main__":
+    print("asdadsa")
+    print(fetch_old_posts("dreams", 1749599304.0))
 
 
