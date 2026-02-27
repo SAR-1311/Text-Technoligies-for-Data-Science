@@ -3,7 +3,7 @@ import numpy as np
 import google.genai as genai
 from google.genai import types
 
-from functions.core.dream import Dream
+from .dream import Dream
 
 
 gemini_cl = None
@@ -18,7 +18,23 @@ def get_gemini_client():
         return gemini_cl
 
 
-def get_dream_embeddings(dreams: list[Dream], batch_size: int = 25) -> list[list[float]]:
+def embed_txt(text: str):
+    """embed and norm vecs"""
+    client = get_gemini_client()
+    result = client.models.embed_content(
+        model="gemini-embedding-001",
+        contents=text,
+        config=types.EmbedContentConfig(output_dimensionality=768)
+    )
+    vec = np.array(result.embeddings[0].values, dtype=np.float32)
+    norm = np.linalg.norm(vec)
+    if norm > 0:
+        vec = vec / norm
+    return vec.tolist()
+
+
+
+def embed_dreams(dreams: list[Dream], batch_size: int = 50) -> list[list[float]]:
 
     # Get the gemini client instance
     client = get_gemini_client()

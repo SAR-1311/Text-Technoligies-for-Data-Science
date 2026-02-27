@@ -1,32 +1,56 @@
 import datetime
 import uuid
+import json
 
 from firebase_functions import https_fn, scheduler_fn, logger
 
 from datetime import datetime, timezone
+from time import time
 
-from functions.core.dream import Dream
-from functions.core.llm import get_dream_embeddings
-from functions.core.paths import live_scrape_doc_path
-from functions.core.reddit import fetch_old_dreams
-from functions.core.search import SEARCH_MODES, SearchParams
-from functions.core.sql import add_dreams_to_sql, delete_dream_from_sql
-from functions.core.utils import time2timestr
 
+from core.dream import Dream
+from core.llm import embed_dreams
+from core.reddit import fetch_old_dreams
+from core.search import SEARCH_MODES, SearchParams
+from core.sql import add_dreams_to_sql, delete_dream_from_sql
+from core.utils import time2timestr
+from core.db_utils import db_cursor, db_connection
+from core.firebase import FirebaseDB
+
+
+@https_fn.on_request(region="europe-west3")
+def test_function(req: https_fn.Request) -> https_fn.Response:
+    try:
+        db = FirebaseDB.get_db()
+        data = FirebaseDB.get_scraper_data()
+        docref = FirebaseDB.get_live_data_doc_ref()
+        docdict = FirebaseDB.get_live_data_doc_dict()
+        time = FirebaseDB.get_doc_earliest()
+        count = FirebaseDB.get_total_scraped()
+
+        ds, _ = fetch_old_dreams()
+        
+        FirebaseDB.get_scraper_data().document("live_data").set({
+                "earliest": datetime.fromtimestamp(datetime.now().timestamp(), tz=timezone.utc),
+                "total_scraped": 0
+            })
+
+
+
+        return https_fn.Response(f"{db} | {data}  | {docref} | {docdict} | {time} | {count} | {len(ds)}")
+    except Exception as e:
+        return https_fn.Response(f"error {e}")
 
 
 def add_dream_pipeline(dreams: list[Dream]):
-
-    # If there are no new posts return an error
     if not dreams:
         return https_fn.Response(f"No new dreams")
 
-    # Get the embeddings per batch of dreams
-    embeddings = get_dream_embeddings(dreams)
+    embeddings = embed_dreams(dreams)
 
     # Add the embeddings to the dreams
     for dream, embedding in zip(dreams, embeddings):
-        dream.embedding = embedding
+        dream.add_embedding(embedding)
 
     # Add the dreams to the SQL
     add_dreams_to_sql(dreams)
@@ -34,35 +58,51 @@ def add_dream_pipeline(dreams: list[Dream]):
 
 @https_fn.on_request(
     region="europe-west3",
-    timeout=300,
+    memory=1024,
+    timeout_sec=180,
 )
 def get_newest_dreams(req: https_fn.Request):
+    p = ""
+    t0 = time()
+    earliest = FirebaseDB.get_doc_earliest()
+    p += f"earliest got: {earliest} {time() - t0} | "
+    # Get the old posts
     try:
-
-        # Get the live data from firestore
-        live_data = live_scrape_doc_path.get().to_dict()
-
-        # Get the earliest timestamp we have
-        earliest = live_data.get("earliest").timestamp()
-
-        # Get the old posts
+        t1 = time()
         dreams, new_earliest = fetch_old_dreams(
             start_before=earliest,
-            max_posts=100,
+            #max_posts=100,
         )
-
-        # Add the dream to the pipeline
-        add_dream_pipeline(dreams)
-
-        # Update the earliest timestamp and total scraped in firestore
-        live_scrape_doc_path.set({
-            "earliest": datetime.fromtimestamp(new_earliest, tz=timezone.utc),
-            "total_scraped": live_data.get("total_scraped", 0) + len(dreams)
-        })
-
-        return https_fn.Response(f"Found {len(dreams)} new dreams, earliest: {new_earliest} ({time2timestr(new_earliest)})")
+        p += f"dreams got {time() - t1} | "
     except Exception as e:
-        return https_fn.Response(f"Error: {e}")
+        p += f"error fetvching {time() - t1} {e} |"
+
+    # Add the dream to the pipeline
+    try:
+        t2 = time()
+        #add_dream_pipeline(dreams)
+        p += f"added to db {time() - t2} | "
+    except Exception as e:
+        p += f"error writing to db {time() - t2} {e} |"
+
+    # Update the earliest timestamp and total scraped in firestore
+    try:
+        t3 = time()
+        #FirebaseDB.get_scraper_data().document("archive_data").set({
+        #    "earliest": datetime.fromtimestamp(new_earliest, tz=timezone.utc),
+        #    "total_scraped": live_data.get("total_scraped", 0) + len(dreams)
+        #})
+        p += f"meta data set {time() - t3} |"
+    except Exception as e:
+        p += f"error writing meta data {time() - t3} {e}|"
+
+        
+    try:
+        return https_fn.Response(f"{p} | Found {len(dreams)} new dreams, earliest: {new_earliest} ({time2timestr(new_earliest)})")
+    except Exception as e:
+        p += f"error return {e}"
+        return https_fn.Response(f"err: {p}")
+
 
 
 @https_fn.on_request(region="europe-west3")
@@ -117,13 +157,20 @@ def delete_dream(req: https_fn.CallableRequest):
 
 
 @https_fn.on_request(region="europe-west3")
-def get_dream_count(req: https_fn.CallableRequest):
-
-    # Get the total_scraped from firestore
-    live_data = live_scrape_doc_path.get().to_dict()
-    total_scraped = live_data.get("total_scraped", 0)
-
-    return total_scraped
+def get_db_entries_count_http(req: https_fn.Request):
+    """
+    HTTP endpoint: returns {"count": number}
+    """
+    try:
+        with db_cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM dreamscape;")
+            count = cur.fetchone()[0]
+        return https_fn.Response(
+            json.dumps({"count": count}),
+            mimetype="application/json",
+        )
+    except Exception as e:
+        return {"error": f"Failed to list dreams: {e}"}
 
 
 @https_fn.on_request(region="europe-west3")
@@ -157,3 +204,4 @@ def list_dreams(req: https_fn.CallableRequest):
 
     # Get the dreams from the sql
     pass
+

@@ -5,9 +5,9 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Sequence, Tuple
 
-from functions.bm25_ctx import bm25_search_indexed
-from functions.db_utils import db_cursor
-from infra.upload_all_dreams import get_db_connection
+# from functions.bm25_ctx import bm25_search_indexed
+from .db_utils import db_cursor
+# from infra.upload_all_dreams import get_db_connection
 
 # ---------------------------------------------------------------------
 # Constants

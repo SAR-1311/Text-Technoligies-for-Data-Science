@@ -2,10 +2,13 @@ import time
 
 import requests
 
-from functions.core.dream import Dream
+try:
+    from .dream import Dream
+except ImportError:
+    from dream import Dream
 
 
-COOL_DOWN = 1
+COOL_DOWN = 3
 SUBREDDIT = "dreams"
 
 
@@ -13,7 +16,7 @@ def get_redit_info():
     pass
 
 
-def fetch_old_dreams(start_before=None, max_posts=100) -> tuple[list[Dream], int | None]:
+def fetch_old_dreams(start_before=None, max_posts=95) -> tuple[list[Dream], int | None]:
 
     # The url to get the reddit posts
     base_url = "https://api.pullpush.io/reddit/search/submission"
@@ -23,11 +26,10 @@ def fetch_old_dreams(start_before=None, max_posts=100) -> tuple[list[Dream], int
     all_dreams: list[Dream] = []
 
     while len(all_dreams) < max_posts:
-
         # The params to get the reddit posts
         params = {
             "subreddit": SUBREDDIT,
-            "size": 100,
+            "size": 50,
             "sort": "desc",
             "sort_type": "created_utc",
         }
@@ -40,6 +42,7 @@ def fetch_old_dreams(start_before=None, max_posts=100) -> tuple[list[Dream], int
         response = requests.get(base_url, params=params)
         response.raise_for_status()
         data = response.json()
+    
 
         # If there is no dream data break
         response_data = data.get("data", [])
@@ -52,19 +55,26 @@ def fetch_old_dreams(start_before=None, max_posts=100) -> tuple[list[Dream], int
             # If the created is before the start time skip
             if dream_data["created_utc"] == before:
                 continue
-
-            dream = Dream.from_response(response_data)
+            
+            try:
+                dream = Dream.from_response(dream_data)
+            except:
+                continue
 
             # If the dream is None skip
             if dream is None:
                 continue
-
-            before = all_dreams[-1].created_utc - 1
-
+            
             # Add the dream to the list of dreams
             all_dreams.append(dream)
+            before = dream_data["created_utc"] - 1
+            print(before, len(all_dreams), max_posts)
 
+        print(f"sleep {COOL_DOWN}")
         time.sleep(COOL_DOWN)
 
 
     return all_dreams, before
+
+if __name__ == "__main__":
+    fetch_old_dreams()

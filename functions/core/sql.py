@@ -1,5 +1,5 @@
-from functions.db_utils import db_cursor
-from functions.core.dream import Dream
+from .db_utils import db_cursor
+from .dream import Dream
 
 
 def add_dreams_to_sql(dreams: list[Dream]):

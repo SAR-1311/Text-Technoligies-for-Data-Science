@@ -26,7 +26,6 @@ class Dream:
     url: str
     over_18: bool
 
-    # Either list[float] or None
     embedding_str: str = None
 
     def add_embedding(self, embedding: np.array):
@@ -52,7 +51,7 @@ class Dream:
             body=txt,
             content=content,
             subreddit=dream_data.get("subreddit"),
-            created_utc=dream_data["created_utc"],
+            created_utc=int(dream_data["created_utc"]),
             date=datetime.fromtimestamp(dream_data["created_utc"], tz=timezone.utc),
             score=dream_data.get("score"),
             author=dream_data.get("author"),

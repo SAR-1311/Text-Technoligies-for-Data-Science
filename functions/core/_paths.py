@@ -1,4 +1,4 @@
-from functions.core.firebase import get_firestore_db
+from .firebase import get_firestore_db
 
 # The live firestore info paths
 db = get_firestore_db()
