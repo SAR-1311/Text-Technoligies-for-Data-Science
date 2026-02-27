@@ -12,7 +12,7 @@ from functions.core.reddit import fetch_old_dreams
 from functions.core.search import SEARCH_MODES, SearchParams
 from functions.core.sql import add_dreams_to_sql, delete_dream_from_sql
 from functions.core.utils import time2timestr
-
+from infra.upload_all_dreams import get_db_connection
 
 
 def add_dream_pipeline(dreams: list[Dream]):
@@ -153,7 +153,50 @@ def search(req: https_fn.CallableRequest):
     return search_fn(search_params)
 
 
+@https_fn.on_call(region="europe-west3")
 def list_dreams(req: https_fn.CallableRequest):
+    """
+    List dreams with pagination.
+    Call with: { "limit": 20, "offset": 0 }
+    """
+    data = req.data or {}
+    limit = int(data.get("limit", 20))
+    offset = int(data.get("offset", 0))
 
-    # Get the dreams from the sql
-    pass
+    if limit < 1 or limit > 100:
+        return {"error": "limit must be between 1 and 100."}
+    if offset < 0:
+        return {"error": "offset must be non-negative."}
+
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        try:
+            cur.execute("SELECT COUNT(*) FROM dreamscape;")
+            total = cur.fetchone()[0]
+
+            cur.execute(
+                "SELECT dream_id, text FROM dreamscape ORDER BY dream_id LIMIT %s OFFSET %s;",
+                (limit, offset)
+            )
+            rows = cur.fetchall()
+
+            dreams = []
+            for row in rows:
+                text = row[1] or ""
+                dreams.append({
+                    "dream_id": str(row[0]),
+                    "text": text,
+                    "snippet": (text[:200] + "…") if len(text) > 200 else text
+                })
+
+            return {
+                "dreams": dreams,
+                "total": total,
+                "limit": limit,
+                "offset": offset
+            }
+        finally:
+            cur.close()
+    except Exception as e:
+        return {"error": f"Failed to list dreams: {e}"}
