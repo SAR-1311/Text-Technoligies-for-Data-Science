@@ -31,7 +31,10 @@ def add_dream_pipeline(dreams: list[Dream]):
     add_dreams_to_sql(dreams)
 
 
-@https_fn.on_request(region="europe-west3")
+@https_fn.on_request(
+    region="europe-west3",
+    timeout=300,
+)
 def get_newest_dreams(req: https_fn.Request):
     try:
 
@@ -61,6 +64,7 @@ def get_newest_dreams(req: https_fn.Request):
         return https_fn.Response(f"Error: {e}")
 
 
+@https_fn.on_request(region="europe-west3")
 def add_dream(req: https_fn.CallableRequest):
 
     # Get the title, body, content, subreddit, created_utc, date, score, author, num_comments, url, over_18 from the request data
@@ -97,6 +101,7 @@ def add_dream(req: https_fn.CallableRequest):
     add_dream_pipeline([dream])
 
 
+@https_fn.on_request(region="europe-west3")
 def delete_dream(req: https_fn.CallableRequest):
 
     # Get the data from the request
@@ -110,6 +115,7 @@ def delete_dream(req: https_fn.CallableRequest):
     delete_dream_from_sql(dream_id)
 
 
+@https_fn.on_request(region="europe-west3")
 def get_dream_count(req: https_fn.CallableRequest):
 
     # Get the total_scraped from firestore

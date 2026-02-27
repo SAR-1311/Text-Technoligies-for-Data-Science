@@ -13,20 +13,6 @@ def to_sql_str(embedding: np.array) -> str:
 @dataclass
 class Dream:
 
-    #                 "id": post.get("id"),
-    #                 "title": title,
-    #                 "body": txt,
-    #                 "content": content,
-    #                 "subreddit": subreddit,
-    #                 "created_utc": post["created_utc"],
-    #                 "date": datetime.fromtimestamp(post["created_utc"], tz=timezone.utc),
-    #                 "score": post.get("score"),
-    #                 "author": post.get("author"),
-    #                 "num_comments": post.get("num_comments"),
-    #                 "url": post.get("url"),
-    #                 "over_18": post.get("over_18"),
-    #                 "uploaded": False,
-
     dream_id: str
     title: str
     body: str
@@ -51,8 +37,6 @@ class Dream:
 
         # Get the post's text
         txt = dream_data.get("selftext", "").strip()
-        # if txt in ("[removed]", "[deleted]"):
-        #     continue
 
         # If the dream is deleted throw an error
         if txt in ("[removed]", "[deleted]"):
