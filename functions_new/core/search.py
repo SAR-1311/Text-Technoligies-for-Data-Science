@@ -3,50 +3,64 @@ import itertools
 import math
 import re
 from dataclasses import dataclass
-from typing import Dict, Iterable, List, Tuple, Any
+from typing import Any, Callable, Dict, Iterable, List, Sequence, Tuple
 
 from db_utils import db_cursor
 
-_hit_counter = itertools.count()
 
 # ---------------------------------------------------------------------
-# Tokenising + BM25
+# Constants
 # ---------------------------------------------------------------------
 
-# Basic English stopword set used by the default tokeniser
-_DEFAULT_STOPWORDS = {
+_DEFAULT_STOPWORDS: set[str] = {
     "the", "a", "an", "in", "on", "and", "or", "of", "to", "for", "with", "at",
     "by", "from", "is", "are", "was", "were", "be", "been", "it", "this", "that",
     "as", "but", "if", "then", "than", "so", "not", "no", "do", "does", "did",
     "i", "you", "we", "they", "he", "she", "them", "us", "my", "your", "our",
 }
 
+_SNIPPET_MAX_LENGTH = 200
+
+_hit_counter = itertools.count()
+
+
+# ---------------------------------------------------------------------
+# Utility
+# ---------------------------------------------------------------------
+
+def _build_snippet(text: str, max_length: int = _SNIPPET_MAX_LENGTH) -> str:
+    """
+    Build a short snippet from a longer text.
+    """
+    if len(text) <= max_length:
+        return text
+    return text[:max_length] + "…"
+
 
 def tokenise(text: str, *, drop_stopwords: bool = True) -> List[str]:
     """
-    Lowercase, alphanumeric tokeniser. Keeps only [a-z0-9]+ tokens and
-    optionally removes a small English stopword set.
+    Lowercase, alphanumeric tokeniser.
+
+    Keeps only `[a-z0-9]+` tokens and optionally removes a small English
+    stopword set.
     """
     if not text:
         return []
 
-    # Extract lowercase alphanumeric tokens
     tokens = re.findall(r"[a-z0-9]+", text.lower())
 
-    # Optionally drop stopwords
     if drop_stopwords:
-        tokens = [t for t in tokens if t not in _DEFAULT_STOPWORDS]
+        tokens = [token for token in tokens if token not in _DEFAULT_STOPWORDS]
 
     return tokens
 
 
-def _term_frequencies(tokens: Iterable[str], query_terms_set: set) -> Dict[str, int]:
+def _term_frequencies(tokens: Iterable[str], query_terms_set: set[str]) -> Dict[str, int]:
     """
     Count term frequencies only for query terms (keeps things fast and memory-light).
     """
     tf: Dict[str, int] = {}
 
-    # Count only tokens that appear in the query
     for token in tokens:
         if token in query_terms_set:
             tf[token] = tf.get(token, 0) + 1
@@ -56,12 +70,13 @@ def _term_frequencies(tokens: Iterable[str], query_terms_set: set) -> Dict[str, 
 
 def _bm25_idf(n_docs: int, df: int) -> float:
     """
-    BM25+ style IDF (non-negative): log(1 + (N - df + 0.5)/(df + 0.5)).
+    BM25+ style IDF (non-negative): log(1 + (N - df + 0.5) / (df + 0.5)).
     """
     return math.log(1.0 + (n_docs - df + 0.5) / (df + 0.5))
 
 
 def _bm25_term_score(
+    *,
     tf: int,
     doc_len: int,
     avgdl: float,
@@ -75,7 +90,6 @@ def _bm25_term_score(
     if tf <= 0:
         return 0.0
 
-    # Guard against degenerate average document length
     if avgdl <= 0.0:
         avgdl = 1.0
 
@@ -91,14 +105,16 @@ class SearchHit:
     snippet: str
 
 
-def _fetch_rows_in_batches(cur, sql: str, batch_size: int) -> Iterable[Tuple[str, str]]:
+def _fetch_rows_in_batches(
+    cur: Any,
+    sql: str,
+    batch_size: int,
+) -> Iterable[Tuple[str, str]]:
     """
     Stream (dream_id, text) rows from a cursor in fixed-size batches.
     """
-    # Execute the base query once
     cur.execute(sql)
 
-    # Yield rows batch by batch to keep memory usage bounded
     while True:
         batch = cur.fetchmany(batch_size)
         if not batch:
@@ -107,6 +123,10 @@ def _fetch_rows_in_batches(cur, sql: str, batch_size: int) -> Iterable[Tuple[str
         for dream_id, text in batch:
             yield str(dream_id), (text or "")
 
+
+# ---------------------------------------------------------------------
+# BM25: indexed tsvector path
+# ---------------------------------------------------------------------
 
 def bm25_search_indexed(
     *,
@@ -118,13 +138,17 @@ def bm25_search_indexed(
     drop_stopwords: bool = True,
 ) -> Dict[str, Any]:
     """
-    Index-optimised BM25 search using PostgreSQL full-text index.
+    Index-optimised BM25 search using a PostgreSQL full-text index.
 
     - Uses text_tokens tsvector index if present.
     - Ranks candidates using ts_rank.
-    - Returns a small result payload suitable for direct JSON serialisation.
+    - Returns a small result payload suitable for JSON serialisation.
+
+    Parameters k1 and b are accepted for interface symmetry with the full-scan
+    variant but are not used directly here (ranking is delegated to ts_rank).
     """
-    # Tokenise the query
+    del k1, b  # Parameters kept for symmetry but not used in this path.
+
     query_tokens = tokenise(query, drop_stopwords=drop_stopwords)
     if not query_tokens:
         return {
@@ -134,11 +158,9 @@ def bm25_search_indexed(
             "results": [],
         }
 
-    # Build PostgreSQL tsquery from tokens
     ts_query = " & ".join(query_tokens)
 
     with db_cursor() as cur:
-        # Use indexed search with ts_rank scoring
         cur.execute(
             f"""
             SELECT 
@@ -153,22 +175,15 @@ def bm25_search_indexed(
             (ts_query, ts_query, top_k),
         )
 
-        # Build SearchHit objects for all returned rows
         hits: List[SearchHit] = []
         for dream_id, text, score in cur.fetchall():
             text_value = text or ""
-
-            snippet = (
-                text_value[:200] + "…"
-                if len(text_value) > 200
-                else text_value
-            )
 
             hits.append(
                 SearchHit(
                     dream_id=str(dream_id),
                     score=float(score),
-                    snippet=snippet,
+                    snippet=_build_snippet(text_value),
                 )
             )
 
@@ -179,6 +194,10 @@ def bm25_search_indexed(
         "results": [hit.__dict__ for hit in hits],
     }
 
+
+# ---------------------------------------------------------------------
+# BM25: full-table scan path
+# ---------------------------------------------------------------------
 
 def bm25_search_full_scan(
     *,
@@ -197,7 +216,6 @@ def bm25_search_full_scan(
     - Two passes: first computes N / avgdl / df(query terms),
       second computes scores and keeps a top_k heap.
     """
-    # Tokenise the query
     query_tokens = tokenise(query, drop_stopwords=drop_stopwords)
     if not query_tokens:
         return {
@@ -207,7 +225,6 @@ def bm25_search_full_scan(
             "results": [],
         }
 
-    # Compute query term frequencies (for repeated words)
     query_term_frequencies: Dict[str, int] = {}
     for token in query_tokens:
         query_term_frequencies[token] = query_term_frequencies.get(token, 0) + 1
@@ -228,12 +245,10 @@ def bm25_search_full_scan(
         for _dream_id, text in _fetch_rows_in_batches(cur, sql, batch_size):
             tokens = tokenise(text, drop_stopwords=drop_stopwords)
 
-            # Track total length and document count
             doc_len = len(tokens)
             total_len += doc_len
             n_docs += 1
 
-            # Compute tf for this document and detect presence of query terms
             tf = _term_frequencies(tokens, query_terms_set)
             for term in query_terms:
                 if tf.get(term, 0) > 0:
@@ -241,7 +256,6 @@ def bm25_search_full_scan(
 
     avgdl = (total_len / n_docs) if n_docs > 0 else 0.0
 
-    # Pre-compute IDF for each query term
     idf: Dict[str, float] = {
         term: _bm25_idf(n_docs, document_frequencies[term]) for term in query_terms
     }
@@ -256,10 +270,8 @@ def bm25_search_full_scan(
             tokens = tokenise(text, drop_stopwords=drop_stopwords)
             doc_len = len(tokens)
 
-            # Compute term frequencies for this document
             tf = _term_frequencies(tokens, query_terms_set)
 
-            # Aggregate BM25 score for this document
             score = 0.0
             for term in query_terms:
                 term_score = _bm25_term_score(
@@ -272,31 +284,23 @@ def bm25_search_full_scan(
                 )
                 score += term_score * float(query_term_frequencies.get(term, 1))
 
-            # Skip documents with zero score
             if score <= 0.0:
                 continue
 
             text_value = text or ""
-            snippet = (
-                text_value[:200] + "…"
-                if len(text_value) > 200
-                else text_value
-            )
 
             hit = SearchHit(
                 dream_id=dream_id,
                 score=score,
-                snippet=snippet,
+                snippet=_build_snippet(text_value),
             )
 
-            # Maintain a min-heap of the top_k hits
             if len(heap) < top_k:
                 heapq.heappush(heap, (score, next(_hit_counter), hit))
             else:
                 if score > heap[0][0]:
                     heapq.heapreplace(heap, (score, next(_hit_counter), hit))
 
-    # Sort the heap into descending score order
     hits: List[SearchHit] = [
         entry[2] for entry in sorted(heap, key=lambda entry: entry[0], reverse=True)
     ]
@@ -317,8 +321,13 @@ def bm25_search_full_scan(
     }
 
 
+# ---------------------------------------------------------------------
+# Vector search (pgvector)
+# ---------------------------------------------------------------------
+
 def vector_search(
-    conn,
+    *,
+    conn: Any,
     query_vec_str: str,
     top_k: int = 20,
     table: str = "dreamscape",
@@ -330,7 +339,6 @@ def vector_search(
     representation.
     """
     with conn.cursor() as cur:
-        # Query top_k most similar embeddings
         sql = f"""
         SELECT dream_id,
                content,
@@ -346,26 +354,28 @@ def vector_search(
 
         for dream_id, content, similarity in cur.fetchall():
             content_value = content or ""
-            snippet = (
-                content_value[:200] + "…"
-                if len(content_value) > 200
-                else content_value
-            )
 
             results.append(
                 {
                     "dream_id": str(dream_id),
                     "similarity": float(similarity),
-                    "snippet": snippet,
+                    "snippet": _build_snippet(content_value),
                 }
             )
 
     return results
 
 
+# ---------------------------------------------------------------------
+# Hybrid lexical + vector search
+# ---------------------------------------------------------------------
+
 def hybrid_search(
-    conn,
+    *,
+    conn: Any,
     query: str,
+    embed_fn: Callable[[str], Sequence[float]],
+    encode_vector_fn: Callable[[Sequence[float]], str],
     top_k: int = 20,
     table: str = "dreamscape",
     lex_k: int = 50,
@@ -377,26 +387,26 @@ def hybrid_search(
 
     - Runs BM25 over a pre-tokenised tsvector column.
     - Runs vector similarity search over pgvector embeddings.
-    - Normalises lexical scores and blends with vector similarity with weight alpha.
+    - Normalises lexical scores and blends with vector similarity using weight alpha.
+
+    The final score is:
+
+        score = alpha * normalised_lex_score + (1 - alpha) * similarity_01
+
+    where `normalised_lex_score` and `similarity_01` are both in [0, 1].
     """
-    # Run lexical (BM25) search for a broader candidate set
+    # Lexical search
     lexical_result = bm25_search_indexed(
         query=query,
         table=table,
         top_k=lex_k,
     )
-    lexical_hits = lexical_result.get("results", [])
+    lexical_hits = lexical_result.get("results", []) or []
 
-    # Guard against completely empty lexical results
-    if not lexical_hits:
-        lexical_hits = []
+    # Vector search
+    query_vector = embed_fn(query)
+    query_vector_str = encode_vector_fn(query_vector)
 
-    # Embed the query and convert to pgvector representation
-    # NOTE: embed(...) and pgvector(...) must be defined by the caller.
-    query_vector = embed(query)               # type: ignore[name-defined]
-    query_vector_str = pgvector(query_vector) # type: ignore[name-defined]
-
-    # Run vector search
     vector_hits = vector_search(
         conn=conn,
         query_vec_str=query_vector_str,
@@ -405,9 +415,10 @@ def hybrid_search(
     )
 
     # ------------------------------------------------------------------
-    # Normalise lexical scores and seed merged result map
+    # Prepare lexical scores
     # ------------------------------------------------------------------
-    merged: Dict[str, Dict[str, Any]] = {}
+    lexical_raw_scores: Dict[str, float] = {}
+    lexical_snippets: Dict[str, str] = {}
 
     max_lex_score = max(
         (float(hit.get("score", 0.0)) for hit in lexical_hits),
@@ -419,51 +430,59 @@ def hybrid_search(
         raw_score = float(hit.get("score", 0.0))
         snippet = hit.get("snippet", "")
 
-        # Normalise lexical score into [0, 1] and apply lexical weight
-        normalised_lex_score = (raw_score / max_lex_score) * alpha
+        lexical_raw_scores[dream_id] = raw_score
+        lexical_snippets[dream_id] = snippet
 
-        merged[dream_id] = {
-            "dream_id": dream_id,
-            "score": normalised_lex_score,
-            "snippet": snippet,
-            "lex_score": raw_score,
-            "semantic_similarity": None,
-        }
+    lexical_normalised_scores: Dict[str, float] = {
+        dream_id: (raw / max_lex_score) * alpha
+        for dream_id, raw in lexical_raw_scores.items()
+    }
 
     # ------------------------------------------------------------------
-    # Blend in vector scores
+    # Prepare vector scores
     # ------------------------------------------------------------------
+    vector_similarities: Dict[str, float] = {}
+    vector_snippets: Dict[str, str] = {}
+
     for hit in vector_hits:
         dream_id = hit["dream_id"]
         similarity = float(hit.get("similarity", 0.0))
+        snippet = hit.get("snippet", "")
 
         # Clamp similarity into [0, 1] before blending
         similarity_01 = max(0.0, min(1.0, similarity))
 
-        if dream_id not in merged:
-            # Seed new entry for purely vector-based hit
-            merged[dream_id] = {
-                "dream_id": dream_id,
-                "score": 0.0,
-                "snippet": hit.get("snippet", ""),
-                "lex_score": 0.0,
-                "semantic_similarity": similarity,
-            }
-        else:
-            # Attach semantic similarity and ensure snippet is populated
-            merged[dream_id]["semantic_similarity"] = similarity
-            if not merged[dream_id].get("snippet"):
-                merged[dream_id]["snippet"] = hit.get("snippet", "")
+        vector_similarities[dream_id] = similarity_01
+        vector_snippets[dream_id] = snippet
 
-        # Add vector contribution with weight (1 - alpha)
-        merged[dream_id]["score"] += (1.0 - alpha) * similarity_01
+    # ------------------------------------------------------------------
+    # Blend scores into a final result set
+    # ------------------------------------------------------------------
+    merged_keys = set(lexical_normalised_scores.keys()) | set(vector_similarities.keys())
 
-    # Sort by blended score and truncate to the requested top_k
-    results = sorted(
-        merged.values(),
-        key=lambda item: item["score"],
-        reverse=True,
-    )[:top_k]
+    results: List[Dict[str, Any]] = []
+
+    for dream_id in merged_keys:
+        lex_score = lexical_normalised_scores.get(dream_id, 0.0)
+        sim_01 = vector_similarities.get(dream_id, 0.0)
+
+        total_score = lex_score + (1.0 - alpha) * sim_01
+
+        # Prefer lexical snippet if present, otherwise fall back to vector snippet
+        snippet = lexical_snippets.get(dream_id) or vector_snippets.get(dream_id, "")
+
+        result_entry: Dict[str, Any] = {
+            "dream_id": dream_id,
+            "score": total_score,
+            "snippet": snippet,
+            "lex_score": lexical_raw_scores.get(dream_id, 0.0),
+            "semantic_similarity": sim_01 if dream_id in vector_similarities else None,
+        }
+
+        results.append(result_entry)
+
+    results.sort(key=lambda item: item["score"], reverse=True)
+    results = results[:top_k]
 
     return {
         "query": query,
