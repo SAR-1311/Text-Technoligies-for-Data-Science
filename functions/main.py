@@ -8,7 +8,7 @@ import json
 import time
 import uuid
 
-from bm25_ctx import bm25_search_indexed
+from bm25_ctx import bm25_search_indexed, vector_search, hybrid_search
 from db_utils import db_cursor
 from live_scrape import fetch_new_posts, fetch_old_posts, time2timestr
 from datetime import datetime, timezone
@@ -103,36 +103,40 @@ def test_function(req: https_fn.Request) -> https_fn.Response:
 
 # its currently http for testing
 #@scheduler_fn.on_schedule(schedule="every 3 minutes")
-#def archive_scrape(event):
 @https_fn.on_request(region="europe-west3")
 def archive_dreams_to_buffer_http(req: https_fn.Request):
+    p = ""
     try:
         db = get_firestore_db()
         scraper_live_data_ref = db.collection("scraper_data").document("archive_data")
         scraper_live_data_doc_dict = scraper_live_data_ref.get().to_dict()
 
-        earliest = scraper_live_data_doc_dict.get("earliest").timestamp()
+        earliest = int(scraper_live_data_doc_dict.get("earliest").timestamp())
         total_scraped = scraper_live_data_doc_dict.get("total_scraped")
 
         buffer_size = firestore_get_buffer_size()
+        p += f"{buffer_size}, {type(buffer_size)}\n\n|"
 
         if buffer_size > 1000:
             return https_fn.Response(f"no new posts fetched due to buffer size: {buffer_size}")
-
+        p += f"buffer size ok\n\n"
+        p += f"earliest {earliest}, type {type(earliest)}\n\n"
         posts, new_earliest = fetch_old_posts(
             subreddit="dreams",
             start_before=earliest,
             max_posts=100,
         )
+        p += f"fetched ok {len(posts)} {new_earliest}\n"
 
         if not posts:
-            return https_fn.Response(f"No new posts")
+            return https_fn.Response(f"{p} No new posts")
 
         batch = db.batch()
 
         for post in posts:
             post_ref = db.collection("dreams_posts").document(post["id"])
             batch.set(post_ref, post)
+
 
         firestore_ts = datetime.fromtimestamp(new_earliest, tz=timezone.utc)
         total_scraped += len(posts)
@@ -142,7 +146,7 @@ def archive_dreams_to_buffer_http(req: https_fn.Request):
 
         return https_fn.Response(f"collected: {posts}, New earliest: {new_earliest} ({time2timestr(new_earliest)}), total {total_scraped}")
     except Exception as e:
-        return https_fn.Response(f"Error: {e}")
+        return https_fn.Response(f"{p} Error: {e}")
 
 
 @scheduler_fn.on_schedule(schedule="every 3 minutes", region="europe-west3")
@@ -442,7 +446,7 @@ def firestore_get_buffer_size():
     count_query = collection_ref.count()
     result = count_query.get()
     count = result[0][0].value
-    return count
+    return int(count)
 
 
 @https_fn.on_request(region="europe-west3")
@@ -573,9 +577,28 @@ def bm25_search_http(req: https_fn.Request):
     except Exception as e:
         return https_fn.Response(f"Error: {e}")
 
+@https_fn.on_request(region="europe-west3")
+def vector_search(req: https_fn.Request):
+    """
+    HTTP endpoint for BM25 (testing).
+    """
+    query = req.args.get("query", "")
+    top_k = int(req.args.get("top_k", 20))
 
-def similarity_search():
-    pass
+    try:
+        return https_fn.Response(
+            json.dumps(
+                vector_search(
+                    query=query,
+                    table="dreamscape",
+                    top_k=top_k,
+                    drop_stopwords=True,
+                )
+            ),
+            mimetype="application/json",
+        )
+    except Exception as e:
+        return https_fn.Response(f"Error: {e}")
 
 
 def hybrid_search():
