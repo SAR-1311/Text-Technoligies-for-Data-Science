@@ -680,6 +680,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
             builder: (_) => DreamGraphPage(
               dreamId: result.dreamId,
               initialSnippet: result.snippet,
+              searchQuery: _lastQuery,
             ),
           ),
         ),

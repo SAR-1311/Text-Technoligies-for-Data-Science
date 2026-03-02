@@ -12,11 +12,13 @@ import '../widgets/liquid_glass_container.dart';
 class DreamGraphPage extends StatefulWidget {
   final String dreamId;
   final String initialSnippet;
+  final String? searchQuery;
 
   const DreamGraphPage({
     super.key,
     required this.dreamId,
     required this.initialSnippet,
+    this.searchQuery,
   });
 
   @override
@@ -28,6 +30,8 @@ class _DreamGraphPageState extends State<DreamGraphPage>
   // ── Graph state ──────────────────────────────────────────────────────────────
   List<GraphNode> _nodes = [];
   GraphNode? _selectedNode;
+  GraphNode? _draggedNode;
+  Offset _lastTapPos = Offset.zero;
   Size _canvasSize = Size.zero;
   late final Ticker _ticker;
 
@@ -44,7 +48,7 @@ class _DreamGraphPageState extends State<DreamGraphPage>
   static const double _springK = 0.04;
   static const double _restLength = 180.0;
   static const double _damping = 0.82;
-  static const double _centerForce = 0.01;
+  static const double _centerForce = 0.0;
 
   // ─────────────────────────────────────────────────────────────────────────────
   @override
@@ -93,8 +97,12 @@ class _DreamGraphPageState extends State<DreamGraphPage>
     // 3. Centering force on root only
     forces[0] = forces[0] + (center - _nodes[0].position) * _centerForce;
 
-    // 4. Integrate — apply, damp, clamp to canvas
+    // 4. Integrate — apply, damp, clamp to canvas (skip dragged node)
     for (int i = 0; i < _nodes.length; i++) {
+      if (_nodes[i] == _draggedNode) {
+        _nodes[i].velocity = Offset.zero;
+        continue;
+      }
       _nodes[i].velocity = (_nodes[i].velocity + forces[i]) * _damping;
       _nodes[i].position = _nodes[i].position + _nodes[i].velocity;
       _nodes[i].position = Offset(
@@ -255,7 +263,11 @@ class _DreamGraphPageState extends State<DreamGraphPage>
 
   // ── Tap detection ─────────────────────────────────────────────────────────────
   void _handleTapDown(TapDownDetails details) {
-    final pos = details.localPosition;
+    _lastTapPos = details.localPosition;
+  }
+
+  void _handleTap() {
+    final pos = _lastTapPos;
 
     // Root is drawn on top — check it first, then related nodes
     final toCheck = _nodes.isEmpty
@@ -277,6 +289,38 @@ class _DreamGraphPageState extends State<DreamGraphPage>
       _selectedNode = null;
       _isAnalysing = false;
     });
+  }
+
+  // ── Drag detection ────────────────────────────────────────────────────────────
+  void _handlePanStart(DragStartDetails details) {
+    final pos = details.localPosition;
+    final toCheck = _nodes.isEmpty
+        ? <GraphNode>[]
+        : [_nodes.first, ..._nodes.skip(1).toList().reversed];
+
+    for (final node in toCheck) {
+      if ((pos - node.position).distance <= node.radius + 8) {
+        _draggedNode = node;
+        return;
+      }
+    }
+  }
+
+  void _handlePanUpdate(DragUpdateDetails details) {
+    if (_draggedNode == null) return;
+    _draggedNode!.position = Offset(
+      (_draggedNode!.position.dx + details.delta.dx)
+          .clamp(_draggedNode!.radius, _canvasSize.width - _draggedNode!.radius),
+      (_draggedNode!.position.dy + details.delta.dy)
+          .clamp(_draggedNode!.radius, _canvasSize.height - _draggedNode!.radius),
+    );
+  }
+
+  void _handlePanEnd(DragEndDetails details) {
+    if (_draggedNode == null) return;
+    // Give the released node the fling velocity so it feels physical
+    _draggedNode!.velocity = details.velocity.pixelsPerSecond / 60.0;
+    _draggedNode = null;
   }
 
   // ── Analyse selected node ─────────────────────────────────────────────────────
@@ -428,19 +472,36 @@ class _DreamGraphPageState extends State<DreamGraphPage>
               child: _buildBackButton(),
             ),
 
-            // Title
+            // Title + search query subtitle
             Positioned(
-              top: topPad + 16,
+              top: topPad + 12,
               left: 0,
               right: 0,
               child: Center(
-                child: Text(
-                  'Dream Connections',
-                  style: GoogleFonts.playfairDisplay(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                    color: DreamscapeColors.pinkOrchid,
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Dream Connections',
+                      style: GoogleFonts.playfairDisplay(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600,
+                        color: DreamscapeColors.pinkOrchid,
+                      ),
+                    ),
+                    if (widget.searchQuery != null &&
+                        widget.searchQuery!.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'related to "${widget.searchQuery}"',
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          color: DreamscapeColors.textSecondary,
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
@@ -474,6 +535,10 @@ class _DreamGraphPageState extends State<DreamGraphPage>
           }
           return GestureDetector(
             onTapDown: _handleTapDown,
+            onTap: _handleTap,
+            onPanStart: _handlePanStart,
+            onPanUpdate: _handlePanUpdate,
+            onPanEnd: _handlePanEnd,
             child: CustomPaint(
               painter:
                   _GraphPainter(nodes: _nodes, selectedNode: _selectedNode),
@@ -988,9 +1053,7 @@ class _GraphPainter extends CustomPainter {
         style: TextStyle(
           fontSize: isRoot ? 13 : 11,
           fontWeight: isRoot ? FontWeight.w700 : FontWeight.w500,
-          color: (isRoot
-                  ? DreamscapeColors.darkAmethyst
-                  : DreamscapeColors.textPrimary)
+          color: (isRoot ? Colors.white : DreamscapeColors.textPrimary)
               .withValues(alpha: opacity),
         ),
       ),
