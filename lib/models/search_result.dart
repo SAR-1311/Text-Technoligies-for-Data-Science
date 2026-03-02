@@ -1,6 +1,6 @@
 class SearchResult {
-  /// This is the dream identifier used by backend.
-  /// Your Firebase function expects: { "id": "<dream_id>" }
+  /// Dream identifier used by backend.
+  /// The Firebase function expects: `{ "id": "dream_id" }`
   final String dreamId;
 
   /// BM25 score (or relevance score)

@@ -52,11 +52,7 @@ void main() {
     });
 
     test('handles empty snippet', () {
-      final map = {
-        'dream_id': 'uuid-123',
-        'score': 1.0,
-        'snippet': '',
-      };
+      final map = {'dream_id': 'uuid-123', 'score': 1.0, 'snippet': ''};
 
       final result = SearchResult.fromMap(map);
       expect(result.snippet, equals(''));
@@ -82,6 +78,54 @@ void main() {
       final result = SearchResult.fromMap(map);
       expect(result.score, equals(5.0));
       expect(result.score, isA<double>());
+    });
+
+    test('uses id key when dream_id is missing', () {
+      final map = {
+        'id': 'fallback-id',
+        'score': 1.2,
+        'snippet': 'Fallback id test',
+      };
+
+      final result = SearchResult.fromMap(map);
+      expect(result.dreamId, equals('fallback-id'));
+    });
+
+    test('extracts dream id from url path', () {
+      final map = {
+        'url': 'https://dreamscape.app/dream/cf0db4a1',
+        'score': 0.9,
+        'snippet': 'URL extraction test',
+      };
+
+      final result = SearchResult.fromMap(map);
+      expect(result.dreamId, equals('cf0db4a1'));
+    });
+
+    test('parses string score values', () {
+      final map = {
+        'dream_id': 'score-string-id',
+        'score': '3.75',
+        'snippet': 'String score test',
+      };
+
+      final result = SearchResult.fromMap(map);
+      expect(result.score, equals(3.75));
+    });
+
+    test('toMap preserves round-trip values', () {
+      final original = SearchResult(
+        dreamId: 'round-trip-id',
+        score: 2.25,
+        snippet: 'Round trip snippet',
+      );
+
+      final mapped = original.toMap();
+      final reconstructed = SearchResult.fromMap(mapped);
+
+      expect(reconstructed.dreamId, equals(original.dreamId));
+      expect(reconstructed.score, equals(original.score));
+      expect(reconstructed.snippet, equals(original.snippet));
     });
   });
 }

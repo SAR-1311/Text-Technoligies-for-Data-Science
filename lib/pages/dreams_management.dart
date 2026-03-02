@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../services/dream_service.dart';
+import '../theme/colors.dart';
 import '../widgets/dream_form.dart';
+import '../widgets/liquid_glass_container.dart';
 
 class DreamsManagement extends StatefulWidget {
   const DreamsManagement({super.key});
@@ -31,11 +34,14 @@ class _DreamsManagementState extends State<DreamsManagement> {
     });
 
     try {
-      final response = await DreamService.listDreams(limit: _limit, offset: _offset);
+      final response = await DreamService.listDreams(
+        limit: _limit,
+        offset: _offset,
+      );
 
       if (response['error'] != null) {
         setState(() {
-          _error = response['error'];
+          _error = response['error'].toString();
           _isLoading = false;
         });
         return;
@@ -87,7 +93,10 @@ class _DreamsManagementState extends State<DreamsManagement> {
         submitLabel: 'Save Changes',
         initialText: dream['text'],
         onSubmit: (text) async {
-          final response = await DreamService.updateDream(dream['dream_id'], text);
+          final response = await DreamService.updateDream(
+            dream['dream_id'],
+            text,
+          );
           if (response['error'] != null) {
             throw Exception(response['error']);
           }
@@ -108,20 +117,61 @@ class _DreamsManagementState extends State<DreamsManagement> {
   Future<void> _deleteDream(Map<String, dynamic> dream) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete Dream'),
-        content: const Text('Are you sure you want to delete this dream? This action cannot be undone.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+      builder: (context) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        child: LiquidGlassContainer(
+          backgroundColor: DreamscapeColors.surfaceDark,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: DreamscapeColors.borderSubtle),
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Delete Dream',
+                style: GoogleFonts.inter(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: DreamscapeColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Are you sure you want to delete this dream? This action cannot be undone.',
+                style: GoogleFonts.inter(
+                  fontSize: 14,
+                  color: DreamscapeColors.textSecondary,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: Text(
+                      'Cancel',
+                      style: GoogleFonts.inter(
+                        color: DreamscapeColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.red.shade300,
+                    ),
+                    child: const Text('Delete'),
+                  ),
+                ],
+              ),
+            ],
           ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
-            child: const Text('Delete'),
-          ),
-        ],
+        ),
       ),
     );
 
@@ -147,9 +197,9 @@ class _DreamsManagementState extends State<DreamsManagement> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error: $e')));
       }
     }
   }
@@ -164,41 +214,73 @@ class _DreamsManagementState extends State<DreamsManagement> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        title: Text(
-          'Dreams Management',
-          style: GoogleFonts.poppins(
-            fontSize: 20,
-            fontWeight: FontWeight.w600,
-            color: Colors.black87,
+      backgroundColor: DreamscapeColors.background,
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              DreamscapeColors.background,
+              DreamscapeColors.surfaceDark,
+              DreamscapeColors.surfaceMedium.withValues(alpha: 0.4),
+            ],
           ),
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _loadDreams,
-            tooltip: 'Refresh',
+        child: SafeArea(
+          child: Column(
+            children: [
+              _buildHeader(),
+              Expanded(child: _buildBody()),
+            ],
           ),
-        ],
+        ),
       ),
-      body: _buildBody(),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _addDream,
         icon: const Icon(Icons.add),
         label: const Text('Add Dream'),
-        backgroundColor: const Color(0xFF4285F4),
+        backgroundColor: DreamscapeColors.pinkOrchid,
+        foregroundColor: DreamscapeColors.surfaceDark,
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return LiquidGlassContainer(
+      blur: 18,
+      backgroundColor: DreamscapeColors.glassDark,
+      borderRadius: BorderRadius.zero,
+      border: Border(bottom: BorderSide(color: DreamscapeColors.borderSubtle)),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      child: Row(
+        children: [
+          Text(
+            'Dreams Management',
+            style: GoogleFonts.playfairDisplay(
+              fontSize: 28,
+              color: DreamscapeColors.pinkOrchid,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const Spacer(),
+          IconButton(
+            icon: Icon(Icons.refresh, color: DreamscapeColors.textPrimary),
+            onPressed: _loadDreams,
+            tooltip: 'Refresh',
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildBody() {
     if (_isLoading) {
-      return const Center(
+      return Center(
         child: CircularProgressIndicator(
-          valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF4285F4)),
+          valueColor: AlwaysStoppedAnimation<Color>(
+            DreamscapeColors.pinkOrchid,
+          ),
         ),
       );
     }
@@ -207,27 +289,46 @@ class _DreamsManagementState extends State<DreamsManagement> {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.error_outline, size: 64, color: Colors.grey.shade400),
-              const SizedBox(height: 16),
-              Text(
-                'Something went wrong',
-                style: TextStyle(fontSize: 18, color: Colors.grey.shade700),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                _error!,
-                style: TextStyle(fontSize: 14, color: Colors.grey.shade500),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton(
-                onPressed: _loadDreams,
-                child: const Text('Try Again'),
-              ),
-            ],
+          child: LiquidGlassContainer(
+            backgroundColor: DreamscapeColors.glassMedium,
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: 56,
+                  color: DreamscapeColors.amethystSmoke,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Something went wrong',
+                  style: GoogleFonts.inter(
+                    fontSize: 18,
+                    color: DreamscapeColors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.inter(
+                    fontSize: 14,
+                    color: DreamscapeColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton(
+                  onPressed: _loadDreams,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: DreamscapeColors.pinkOrchid,
+                    foregroundColor: DreamscapeColors.surfaceDark,
+                  ),
+                  child: const Text('Try Again'),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -235,21 +336,32 @@ class _DreamsManagementState extends State<DreamsManagement> {
 
     if (_dreams.isEmpty) {
       return Center(
-        child: Padding(
+        child: LiquidGlassContainer(
           padding: const EdgeInsets.all(24),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.nights_stay, size: 64, color: Colors.grey.shade400),
-              const SizedBox(height: 16),
+              Icon(
+                Icons.nights_stay,
+                size: 56,
+                color: DreamscapeColors.amethystSmoke,
+              ),
+              const SizedBox(height: 12),
               Text(
                 'No dreams yet',
-                style: TextStyle(fontSize: 18, color: Colors.grey.shade700),
+                style: GoogleFonts.inter(
+                  fontSize: 18,
+                  color: DreamscapeColors.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Text(
-                'Add your first dream to get started',
-                style: TextStyle(fontSize: 14, color: Colors.grey.shade500),
+                'Add your first dream to get started.',
+                style: GoogleFonts.inter(
+                  fontSize: 14,
+                  color: DreamscapeColors.textSecondary,
+                ),
               ),
             ],
           ),
@@ -260,25 +372,30 @@ class _DreamsManagementState extends State<DreamsManagement> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
                 '$_total dreams total',
-                style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  color: DreamscapeColors.textSecondary,
+                ),
               ),
               _buildPagination(),
             ],
           ),
         ),
-        const Divider(height: 1),
+        Divider(height: 1, thickness: 1, color: DreamscapeColors.borderSubtle),
         Expanded(
-          child: ListView.separated(
-            padding: const EdgeInsets.only(bottom: 80),
+          child: ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
             itemCount: _dreams.length,
-            separatorBuilder: (_, __) => const Divider(height: 1),
-            itemBuilder: (context, index) => _buildDreamItem(_dreams[index]),
+            itemBuilder: (context, index) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _buildDreamItem(_dreams[index]),
+            ),
           ),
         ),
       ],
@@ -294,16 +411,21 @@ class _DreamsManagementState extends State<DreamsManagement> {
     return Row(
       children: [
         IconButton(
-          icon: const Icon(Icons.chevron_left),
+          icon: Icon(Icons.chevron_left, color: DreamscapeColors.textPrimary),
           onPressed: currentPage > 0 ? () => _goToPage(currentPage - 1) : null,
         ),
         Text(
           'Page ${currentPage + 1} of $totalPages',
-          style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+          style: GoogleFonts.inter(
+            fontSize: 13,
+            color: DreamscapeColors.textSecondary,
+          ),
         ),
         IconButton(
-          icon: const Icon(Icons.chevron_right),
-          onPressed: currentPage < totalPages - 1 ? () => _goToPage(currentPage + 1) : null,
+          icon: Icon(Icons.chevron_right, color: DreamscapeColors.textPrimary),
+          onPressed: currentPage < totalPages - 1
+              ? () => _goToPage(currentPage + 1)
+              : null,
         ),
       ],
     );
@@ -313,46 +435,68 @@ class _DreamsManagementState extends State<DreamsManagement> {
     final snippet = dream['snippet'] ?? dream['text'] ?? '';
     final dreamId = dream['dream_id'] ?? '';
 
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      leading: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF1F3F4),
-          borderRadius: BorderRadius.circular(20),
+    return LiquidGlassContainer(
+      backgroundColor: DreamscapeColors.glassMedium,
+      borderRadius: BorderRadius.circular(20),
+      padding: const EdgeInsets.all(16),
+      child: InkWell(
+        onTap: () => _showDreamDetail(dream),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: DreamscapeColors.pinkOrchid.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: DreamscapeColors.borderAccent),
+              ),
+              child: Icon(
+                Icons.nights_stay,
+                size: 18,
+                color: DreamscapeColors.pinkOrchid,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    snippet,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 14,
+                      color: DreamscapeColors.textPrimary,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'ID: ${dreamId.length > 8 ? dreamId.substring(0, 8) : dreamId}...',
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      color: DreamscapeColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton(
+              icon: Icon(Icons.edit, size: 20, color: DreamscapeColors.lilac),
+              onPressed: () => _editDream(dream),
+              tooltip: 'Edit',
+            ),
+            IconButton(
+              icon: Icon(Icons.delete, size: 20, color: Colors.red.shade300),
+              onPressed: () => _deleteDream(dream),
+              tooltip: 'Delete',
+            ),
+          ],
         ),
-        child: const Icon(
-          Icons.nights_stay,
-          size: 20,
-          color: Color(0xFF4285F4),
-        ),
       ),
-      title: Text(
-        snippet,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 14),
-      ),
-      subtitle: Text(
-        'ID: ${dreamId.length > 8 ? dreamId.substring(0, 8) : dreamId}...',
-        style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            icon: const Icon(Icons.edit, size: 20),
-            onPressed: () => _editDream(dream),
-            tooltip: 'Edit',
-          ),
-          IconButton(
-            icon: Icon(Icons.delete, size: 20, color: Colors.red.shade400),
-            onPressed: () => _deleteDream(dream),
-            tooltip: 'Delete',
-          ),
-        ],
-      ),
-      onTap: () => _showDreamDetail(dream),
     );
   }
 
@@ -360,73 +504,102 @@ class _DreamsManagementState extends State<DreamsManagement> {
     showDialog(
       context: context,
       builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 600, maxHeight: 500),
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.nights_stay, color: Color(0xFF4285F4)),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Dream Details',
-                      style: GoogleFonts.poppins(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
+        backgroundColor: Colors.transparent,
+        child: LiquidGlassContainer(
+          backgroundColor: DreamscapeColors.surfaceDark,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: DreamscapeColors.borderSubtle),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 700, maxHeight: 560),
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.nights_stay, color: DreamscapeColors.pinkOrchid),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Dream Details',
+                        style: GoogleFonts.playfairDisplay(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w700,
+                          color: DreamscapeColors.pinkOrchid,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(
+                        Icons.close,
+                        color: DreamscapeColors.textPrimary,
+                      ),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                Divider(color: DreamscapeColors.borderSubtle),
+                const SizedBox(height: 12),
+                Text(
+                  'Dream ID: ${dream['dream_id']}',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: DreamscapeColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      dream['text'] ?? '',
+                      style: GoogleFonts.inter(
+                        fontSize: 15,
+                        height: 1.65,
+                        color: DreamscapeColors.textPrimary,
                       ),
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const Divider(),
-              const SizedBox(height: 16),
-              Text(
-                'Dream ID: ${dream['dream_id']}',
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-              ),
-              const SizedBox(height: 16),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: SelectableText(
-                    dream['text'] ?? '',
-                    style: const TextStyle(fontSize: 16, height: 1.6),
-                  ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton.icon(
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      _editDream(dream);
-                    },
-                    icon: const Icon(Icons.edit, size: 18),
-                    label: const Text('Edit'),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton.icon(
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      _deleteDream(dream);
-                    },
-                    icon: const Icon(Icons.delete, size: 18),
-                    label: const Text('Delete'),
-                    style: TextButton.styleFrom(foregroundColor: Colors.red),
-                  ),
-                ],
-              ),
-            ],
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).pop();
+                        _editDream(dream);
+                      },
+                      icon: Icon(
+                        Icons.edit,
+                        size: 18,
+                        color: DreamscapeColors.lilac,
+                      ),
+                      label: Text(
+                        'Edit',
+                        style: GoogleFonts.inter(color: DreamscapeColors.lilac),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).pop();
+                        _deleteDream(dream);
+                      },
+                      icon: Icon(
+                        Icons.delete,
+                        size: 18,
+                        color: Colors.red.shade300,
+                      ),
+                      label: Text(
+                        'Delete',
+                        style: GoogleFonts.inter(color: Colors.red.shade300),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

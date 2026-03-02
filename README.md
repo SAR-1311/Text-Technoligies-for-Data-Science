@@ -40,8 +40,8 @@ app/
 │       └── dream_form.dart       # Add/edit form
 ├── functions/                    # Firebase Functions
 │   ├── main.py                   # Function endpoints
-│   ├── bm25.py                   # Search implementation
-│   ├── db_utils.py               # Database connection
+│   ├── core/search.py            # Search implementation
+│   ├── core/db_utils.py          # Database connection
 │   └── requirements.txt
 ├── infra/                        # Infrastructure scripts
 │   ├── clean_start.py            # Master setup script
@@ -96,13 +96,15 @@ All functions are Firebase Callable (HTTPS):
 
 | Function | Region | Description |
 |----------|--------|-------------|
-| `bm25_search` | europe-west3 | Full-text search with BM25 ranking |
-| `analyse_dream` | europe-west4 | Gemini psychoanalysis |
+| `search` | europe-west3 | Full-text/vector/hybrid search |
+| `analyse_dream` | europe-west3 | Gemini psychoanalysis |
 | `add_dream` | europe-west3 | Create new dream |
 | `update_dream` | europe-west3 | Update dream text |
 | `delete_dream` | europe-west3 | Delete dream |
 | `get_dream` | europe-west3 | Get single dream by ID |
 | `list_dreams` | europe-west3 | Paginated dream list |
+| `random_dream` | europe-west3 | Get one random dream |
+| `get_dream_count` | europe-west3 | Get total dream count |
 
 ### Example: Search
 
@@ -123,7 +125,15 @@ final analysis = await DreamService.analyseDream(dreamId);
 ```sql
 CREATE TABLE dreamscape (
     dream_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    text TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT '',
+    score INTEGER NOT NULL DEFAULT 0,
+    nsfw BOOLEAN NOT NULL DEFAULT FALSE,
+    embedding VECTOR(768),
+    content_length INTEGER NOT NULL DEFAULT 0,
+    metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
     text_tokens TSVECTOR,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -132,10 +142,14 @@ CREATE TABLE dreamscape (
 -- GIN index for fast full-text search
 CREATE INDEX idx_dreamscape_text_tokens ON dreamscape USING GIN(text_tokens);
 
+-- Vector index for semantic search
+CREATE INDEX idx_dreamscape_embedding_ivfflat
+ON dreamscape USING ivfflat (embedding vector_cosine_ops) WITH (lists = 100);
+
 -- Auto-update tsvector on INSERT/UPDATE
-CREATE TRIGGER dreamscape_text_tokens_trigger
+CREATE TRIGGER dreamscape_search_fields_trigger
 BEFORE INSERT OR UPDATE ON dreamscape
-FOR EACH ROW EXECUTE FUNCTION update_text_tokens();
+FOR EACH ROW EXECUTE FUNCTION update_dream_search_fields();
 ```
 
 ## Configuration
@@ -208,14 +222,15 @@ python clean_start.py --verify
 
 ## Search Algorithm
 
-Uses PostgreSQL's built-in full-text search with tsvector:
+Uses PostgreSQL full-text search (`text_tokens`) plus vector similarity (`embedding`):
 
-1. **Indexing**: Dreams are tokenized and stored in `text_tokens` column via trigger
-2. **Query**: User query is converted to tsquery with `&` (AND) between terms
-3. **Ranking**: `ts_rank()` scores matches by term frequency
-4. **Results**: Top-K results returned with snippets
+1. **Indexing**: `text_tokens` is built from `title + content` via trigger
+2. **Lexical Query**: Query is converted to tsquery with `&` (AND) between terms
+3. **Semantic Query**: Query embedding compared with pgvector cosine distance
+4. **Hybrid Query**: Lexical and semantic scores are normalized and blended
+5. **Results**: Top-K results returned with snippets
 
-The GIN index enables O(1) term lookups, avoiding full table scans.
+GIN and ivfflat indexes keep lexical and vector search fast at scale.
 
 ## License
 
@@ -256,4 +271,3 @@ flutter test
 ```
 
 See [TESTING.md](TESTING.md) for detailed testing guide.
-

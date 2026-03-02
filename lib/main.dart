@@ -22,8 +22,13 @@ class MyApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF4285F4)),
-        textTheme: GoogleFonts.robotoTextTheme(),
+        brightness: Brightness.dark,
+        colorScheme: const ColorScheme.dark(
+          primary: DreamscapeColors.pinkOrchid,
+          surface: DreamscapeColors.surfaceDark,
+        ),
+        scaffoldBackgroundColor: DreamscapeColors.background,
+        textTheme: GoogleFonts.interTextTheme(),
       ),
       home: const DreamscapeHome(),
     );
@@ -40,10 +45,7 @@ class DreamscapeHome extends StatefulWidget {
 class _DreamscapeHomeState extends State<DreamscapeHome> {
   int _selectedIndex = 0;
 
-  final List<Widget> _pages = const [
-    DreamscapeSearch(),
-    DreamsManagement(),
-  ];
+  final List<Widget> _pages = const [DreamscapeSearch(), DreamsManagement()];
 
   @override
   Widget build(BuildContext context) {
@@ -60,12 +62,18 @@ class _DreamscapeHomeState extends State<DreamscapeHome> {
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.search),
-            selectedIcon: Icon(Icons.search, color: Color(0xFF4285F4)),
+            selectedIcon: Icon(
+              Icons.search,
+              color: DreamscapeColors.pinkOrchid,
+            ),
             label: 'Search',
           ),
           NavigationDestination(
             icon: Icon(Icons.nights_stay_outlined),
-            selectedIcon: Icon(Icons.nights_stay, color: Color(0xFF4285F4)),
+            selectedIcon: Icon(
+              Icons.nights_stay,
+              color: DreamscapeColors.pinkOrchid,
+            ),
             label: 'Dreams',
           ),
         ],
