@@ -28,6 +28,10 @@ class DreamService {
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     final raw = List<Map<String, dynamic>>.from(data['results'] ?? []);
 
+    for (final r in raw) {
+      print('RAW SEARCH RESULT: $r');
+    }
+
     return raw.map((r) {
       return SearchResult.fromMap({
         'dream_id': (r['id'] ?? '').toString(),
@@ -101,6 +105,15 @@ class DreamService {
   static Future<Map<String, dynamic>> getDreamCount() async {
     final callable = _functions.httpsCallable('get_dream_count');
     final result = await callable.call({});
+    return Map<String, dynamic>.from(result.data);
+  }
+
+  static Future<Map<String, dynamic>> findRelatedDreams(
+    String dreamId, {
+    int topK = 8,
+  }) async {
+    final callable = _functions.httpsCallable('find_related_dreams');
+    final result = await callable.call({'dream_id': dreamId, 'top_k': topK});
     return Map<String, dynamic>.from(result.data);
   }
 }
