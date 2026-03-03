@@ -63,13 +63,10 @@ class DreamService {
   }
 
   static Future<Map<String, dynamic>> getDream(String dreamId) async {
-    try {
-      final callable = _functions.httpsCallable('get_dream');
-      final result = await callable.call({'dream_id': dreamId});
-      return Map<String, dynamic>.from(result.data);
-    } catch (e) {
-      throw Exception('get_dream failed for id=$dreamId: $e');
-    }
+    print('GET DREAM CALLED WITH ID: $dreamId');
+    final callable = _functions.httpsCallable('get_dream');
+    final result = await callable.call({'dream_id': dreamId});
+    return Map<String, dynamic>.from(result.data);
   }
 
   static Future<Map<String, dynamic>> listDreams({
