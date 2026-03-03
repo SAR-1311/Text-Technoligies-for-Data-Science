@@ -283,14 +283,12 @@ def list_dreams(req: https_fn.CallableRequest):
         return {"error": "offset must be non-negative."}
 
     try:
-        conn = get_db_connection()
-        cur = conn.cursor()
-        try:
+        with db_cursor() as cur:
             cur.execute("SELECT COUNT(*) FROM dreamscape;")
             total = cur.fetchone()[0]
 
             cur.execute(
-                "SELECT dream_id, text FROM dreamscape ORDER BY dream_id LIMIT %s OFFSET %s;",
+                "SELECT dream_id, content FROM dreamscape ORDER BY dream_id LIMIT %s OFFSET %s;",
                 (limit, offset)
             )
             rows = cur.fetchall()
@@ -310,8 +308,6 @@ def list_dreams(req: https_fn.CallableRequest):
                 "limit": limit,
                 "offset": offset
             }
-        finally:
-            cur.close()
     except Exception as e:
         return {"error": f"Failed to list dreams: {e}"}
 
@@ -487,10 +483,10 @@ def get_dream(req: https_fn.CallableRequest):
 
     try:
         with db_cursor() as cur:
-            cur.execute(
+            cur.execute( # sldufhosiudfhgsduf
                 """
                 SELECT id, title, text
-                FROM dreams
+                FROM dreamscape 
                 WHERE id::text = %s
                 """,
                 (dream_id,),
