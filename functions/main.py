@@ -313,7 +313,7 @@ def search_http(req: https_fn.Request):
 @https_fn.on_call(region="europe-west3", memory=1024)
 def search(req: https_fn.CallableRequest):
 
-    search_params = SearchParams.wrappa(req.args)
+    search_params = SearchParams.wrappa(req.data or {})
 
     search_mode = search_params.mode
     if search_mode not in SEARCH_MODES:
