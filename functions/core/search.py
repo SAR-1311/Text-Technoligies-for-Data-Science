@@ -26,50 +26,52 @@ _hit_counter = itertools.count()
 
 
 class SearchParams:
-
-    #     *,
-    #     query: str,
-    #     table: str = "dreamscape",
-    #     top_k: int = 20,
-    #     batch_size: int = 1000,
-    #     k1: float = 1.5,
-    #     b: float = 0.75,
-    #     drop_stopwords: bool = True,
-    # *,
-    # conn: Any,
-    # query: str,
-    # embed_fn: Callable[[str], Sequence[float]],
-    # encode_vector_fn: Callable[[Sequence[float]], str],
-    # top_k: int = 20,
-    # table: str = "dreamscape",
-    # lex_k: int = 50,
-    # vec_k: int = 50,
-    # alpha: float = 0.5,
-    # *,
-    # conn: Any,
-    # query_vec_str: str,
-    # top_k: int = 20,
-    # table: str = "dreamscape",
-
-    def __init__(self,
+    def __init__(
+        self,
         query: str,
         table: str = "dreamscape",
         top_k: int = 20,
         drop_stopwords: bool = True,
-
         bm25_k1: float = 1.5,
         bm25_b: float = 0.75,
-        bm25_batch: int = 1000,
-        
-        # hybrid
-
+        bm25_batch_size: int = 1000,
+        lex_k: int = 50,
+        vec_k: int = 50,
+        alpha: float = 0.5,
+        query_vec_str: str | None = None,
     ):
         self.query = query
         self.table = table
         self.top_k = top_k
-        self.k1 = k1
-        self.b = b
         self.drop_stopwords = drop_stopwords
+        #bum25
+        self.bm25_k1 = bm25_k1
+        self.bm25_b = bm25_b
+        self.bm25_batch_size = bm25_batch_size
+        #vectuh
+        self.lex_k = lex_k
+        self.vec_k = vec_k
+        self.alpha = alpha
+        self.query_vec_str = query_vec_str
+
+    @classmethod
+    def wrappa(cls, m: dict) -> "SearchParams":
+        return cls(
+            query = str(m.get("query", "")),
+            table = str(m.get("table", "dreamscape")),
+            top_k = int(m.get("top_k", 20)),
+            drop_stopwords = str(m.get("drop_stopwords", "true")).lower() == "true",
+            bm25_k1 = float(m.get("bm25_k1", 1.5)),
+            bm25_b = float(m.get("bm25_b", 0.75)),
+            bm25_batch_size = int(m.get("bm25_batch_size", 1000)),
+            lex_k = int(m.get("lex_k", 50)),
+            vec_k = int(m.get("vec_k", 50)),
+            alpha = float(m.get("alpha", 0.5)),
+            query_vec_str = m.get("query_vec_str")
+
+        )
+
+
 
 
 # def parse_search_inputs(*args, **kwargs) -> Dict[str, Any]:
@@ -260,9 +262,9 @@ def bm25_search_full_scan(search_params: SearchParams) -> Dict[str, Any]:
     query = search_params.query
     table = search_params.table
     top_k = search_params.top_k
-    batch_size = search_params.batch_size
-    k1 = search_params.k1
-    b = search_params.b
+    batch_size = search_params.bm25_batch_size
+    k1 = search_params.bm25_k1
+    b = search_params.bm25_b
     drop_stopwords = search_params.drop_stopwords
 
     query_tokens = tokenise(query, drop_stopwords=drop_stopwords)
@@ -387,32 +389,31 @@ def vector_search(search_params: SearchParams) -> List[Dict[str, Any]]:
     table = search_params.table
 
     # Get the db connection
-    conn = get_db_connection()
+    with db_connection as:
+        with conn.cursor() as cur:
+            sql = f"""
+            SELECT dream_id,
+                text,
+                1 - (embedding <=> %s) AS similarity
+            FROM {table}
+            WHERE embedding IS NOT NULL
+            ORDER BY embedding <=> %s
+            LIMIT %s;
+            """
+            cur.execute(sql, (query_vec_str, query_vec_str, top_k))
 
-    with conn.cursor() as cur:
-        sql = f"""
-        SELECT dream_id,
-               content,
-               1 - (embedding <=> %s) AS similarity
-        FROM {table}
-        WHERE embedding IS NOT NULL
-        ORDER BY embedding <=> %s
-        LIMIT %s;
-        """
-        cur.execute(sql, (query_vec_str, query_vec_str, top_k))
+            results: List[Dict[str, Any]] = []
 
-        results: List[Dict[str, Any]] = []
+            for dream_id, content, similarity in cur.fetchall():
+                content_value = content or ""
 
-        for dream_id, content, similarity in cur.fetchall():
-            content_value = content or ""
-
-            results.append(
-                {
-                    "dream_id": str(dream_id),
-                    "similarity": float(similarity),
-                    "snippet": _build_snippet(content_value),
-                }
-            )
+                results.append(
+                    {
+                        "dream_id": str(dream_id),
+                        "similarity": float(similarity),
+                        "snippet": _build_snippet(content_value),
+                    }
+                )
 
     return results
 
