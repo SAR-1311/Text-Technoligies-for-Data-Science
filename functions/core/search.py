@@ -388,8 +388,7 @@ def vector_search(search_params: SearchParams) -> List[Dict[str, Any]]:
     top_k = search_params.top_k
     table = search_params.table
 
-    # Get the db connection
-    with db_connection as:
+    with db_connection() as conn:
         with conn.cursor() as cur:
             sql = f"""
             SELECT dream_id,
@@ -404,18 +403,19 @@ def vector_search(search_params: SearchParams) -> List[Dict[str, Any]]:
 
             results: List[Dict[str, Any]] = []
 
-            for dream_id, content, similarity in cur.fetchall():
-                content_value = content or ""
+            for dream_id, text, similarity in cur.fetchall():
+                text_value = text or ""
 
                 results.append(
                     {
                         "dream_id": str(dream_id),
                         "similarity": float(similarity),
-                        "snippet": _build_snippet(content_value),
+                        "snippet": _build_snippet(text_value),
                     }
                 )
 
     return results
+
 
 
 # ---------------------------------------------------------------------
