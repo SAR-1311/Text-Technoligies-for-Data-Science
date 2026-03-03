@@ -806,115 +806,127 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
     showDialog(
       context: context,
       builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 700, maxHeight: 600),
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.psychology, color: DreamscapeColors.amethystSmoke),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Dream Analysis',
-                      style: GoogleFonts.poppins(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color: DreamscapeColors.darkAmethyst,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const Divider(),
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: DreamscapeColors.lilac.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: DreamscapeColors.lilac.withValues(alpha: 0.3),
-                  ),
-                ),
-                child: Row(
+        backgroundColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: LiquidGlassContainer(
+          backgroundColor: DreamscapeColors.surfaceDark,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: DreamscapeColors.borderSubtle),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 700, maxHeight: 600),
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
                     Icon(
-                      Icons.info_outline,
-                      size: 16,
-                      color: DreamscapeColors.dustyGrape,
+                      Icons.psychology,
+                      color: DreamscapeColors.amethystSmoke,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        response['disclaimer'] ??
-                            'For entertainment purposes only.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: DreamscapeColors.darkAmethyst,
+                        'Dream Analysis',
+                        style: GoogleFonts.playfairDisplay(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w700,
+                          color: DreamscapeColors.pinkOrchid,
                         ),
                       ),
+                    ),
+                    IconButton(
+                      icon: Icon(
+                        Icons.close,
+                        color: DreamscapeColors.textPrimary,
+                      ),
+                      onPressed: () => Navigator.of(context).pop(),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 16),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: MarkdownBody(
-                    data: response['analysis'] ?? 'No analysis available.',
-                    styleSheet: MarkdownStyleSheet(
-                      p: TextStyle(
-                        fontSize: 14,
-                        height: 1.6,
-                        color: DreamscapeColors.textPrimary,
-                      ),
-                      h1: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: DreamscapeColors.darkAmethyst,
-                      ),
-                      h2: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
+                Divider(color: DreamscapeColors.borderSubtle),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: DreamscapeColors.lilac.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: DreamscapeColors.lilac.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.info_outline,
+                        size: 16,
                         color: DreamscapeColors.dustyGrape,
                       ),
-                      h3: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: DreamscapeColors.amethystSmoke,
-                      ),
-                      strong: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: DreamscapeColors.darkAmethyst,
-                      ),
-                      em: TextStyle(
-                        fontStyle: FontStyle.italic,
-                        color: DreamscapeColors.textPrimary,
-                      ),
-                      listBullet: TextStyle(
-                        color: DreamscapeColors.amethystSmoke,
-                      ),
-                      code: TextStyle(
-                        backgroundColor: DreamscapeColors.lilac.withValues(
-                          alpha: 0.1,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          response['disclaimer'] ??
+                              'For entertainment purposes only.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: DreamscapeColors.textSecondary,
+                          ),
                         ),
-                        color: DreamscapeColors.darkAmethyst,
-                        fontFamily: 'monospace',
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: MarkdownBody(
+                      data: response['analysis'] ?? 'No analysis available.',
+                      styleSheet: MarkdownStyleSheet(
+                        p: TextStyle(
+                          fontSize: 14,
+                          height: 1.6,
+                          color: DreamscapeColors.textPrimary,
+                        ),
+                        h1: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: DreamscapeColors.pinkOrchid,
+                        ),
+                        h2: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: DreamscapeColors.lilac,
+                        ),
+                        h3: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: DreamscapeColors.amethystSmoke,
+                        ),
+                        strong: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: DreamscapeColors.textPrimary,
+                        ),
+                        em: TextStyle(
+                          fontStyle: FontStyle.italic,
+                          color: DreamscapeColors.textPrimary,
+                        ),
+                        listBullet: TextStyle(
+                          color: DreamscapeColors.amethystSmoke,
+                        ),
+                        code: TextStyle(
+                          backgroundColor: DreamscapeColors.lilac.withValues(
+                            alpha: 0.1,
+                          ),
+                          color: DreamscapeColors.textPrimary,
+                          fontFamily: 'monospace',
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

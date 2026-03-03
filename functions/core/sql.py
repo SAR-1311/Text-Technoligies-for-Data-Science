@@ -17,7 +17,6 @@ def add_dreams_to_sql(dreams: list[Dream]):
                 ON CONFLICT (dream_id) DO NOTHING;
             """
             cur.executemany(sql, db_inserts)
-            success = cur.rowcount
     except Exception as e:
         raise RuntimeError(f"DB INSERTION ISSUE{e}")
 
@@ -27,8 +26,7 @@ def delete_dream_from_sql(dream_id: str):
         with db_cursor() as cur:
             sql = "DELETE FROM dreamscape WHERE dream_id = %s;"
             cur.execute(sql, (dream_id,))
-            success = cur.rowcount
-            if success == 0:
+            if cur.rowcount == 0:
                 raise ValueError("Dream not found.")
     except Exception as e:
         raise RuntimeError(f"DB DELETION ISSUE: {e}")

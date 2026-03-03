@@ -12,10 +12,6 @@ COOL_DOWN = 3
 SUBREDDIT = "dreams"
 
 
-def get_redit_info():
-    pass
-
-
 def fetch_old_dreams(start_before=None, max_posts=95) -> tuple[list[Dream], int | None]:
 
     # The url to get the reddit posts

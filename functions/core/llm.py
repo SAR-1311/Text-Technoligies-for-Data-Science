@@ -1,5 +1,6 @@
-import numpy as np
+import os
 
+import numpy as np
 import google.genai as genai
 from google.genai import types
 
@@ -9,16 +10,56 @@ except ImportError:
     from dream import Dream
 
 
+# The singleton Gemini client
 gemini_cl = None
 
 
 def get_gemini_client():
+
     global gemini_cl
-    if gemini_cl is None:
-        gemini_cl = genai.Client(api_key="AIzaSyB5PizbavKkpBiIc-mpczvmKkKV2PgbFcg")
+
+    if gemini_cl is not None:
         return gemini_cl
-    else:
-        return gemini_cl
+
+    # Create the client from the environment API key
+    gemini_cl = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+
+    return gemini_cl
+
+
+def analyse_dream_text(dream_text: str, title: str = "") -> str:
+    text = (dream_text or "").strip()
+    if not text:
+        raise ValueError("dream_text must not be empty.")
+
+    prompt = f"""You are a dream reflection assistant.
+You do NOT provide therapy, diagnosis, or medical advice.
+
+Analyze the following dream.
+
+Return:
+1) Emotional tone (1-2 sentences)
+2) Key symbols or themes (bullets)
+3) Possible real-life triggers (bullets)
+4) 3-5 journaling questions
+5) One grounding suggestion
+6) End with: "Not medical advice."
+
+Dream title: {title}
+
+Dream text: {text}"""
+
+    client = get_gemini_client()
+    response = client.models.generate_content(
+        model="gemini-2.0-flash",
+        contents=prompt,
+    )
+
+    analysis_text = (response.text or "").strip()
+    if not analysis_text:
+        raise RuntimeError("Gemini returned empty response.")
+
+    return analysis_text
 
 
 def embed_txt(text: str):

@@ -26,7 +26,7 @@ from typing import Dict, Any
 # Configuration
 PROJECT_ID = os.environ.get('FIREBASE_PROJECT_ID', 'dreamscape-f5bcc')
 REGION_STANDARD = 'europe-west3'
-REGION_GEMINI = 'europe-west4'
+REGION_GEMINI = 'europe-west3'
 
 # Base URLs for callable functions
 BASE_URL_STANDARD = f'https://{REGION_STANDARD}-{PROJECT_ID}.cloudfunctions.net'
@@ -64,13 +64,14 @@ def call_function(function_name: str, data: Dict[str, Any], region: str = REGION
 
 @pytest.mark.integration
 class TestBM25SearchAPI:
-    """Integration tests for bm25_search function"""
+    """Integration tests for search callable function"""
     
     def test_search_basic(self):
         """Test basic search returns results"""
-        result = call_function('bm25_search', {
+        result = call_function('search', {
             'query': 'flying mountains',
-            'top_k': 10
+            'top_k': 10,
+            'mode': 'indexed',
         })
         
         assert 'query' in result
@@ -80,9 +81,10 @@ class TestBM25SearchAPI:
     
     def test_search_with_results(self):
         """Test search returns ranked results"""
-        result = call_function('bm25_search', {
+        result = call_function('search', {
             'query': 'dream',
-            'top_k': 5
+            'top_k': 5,
+            'mode': 'indexed',
         })
         
         assert len(result['results']) > 0
@@ -97,18 +99,20 @@ class TestBM25SearchAPI:
     
     def test_search_empty_query(self):
         """Test search with empty query returns error"""
-        result = call_function('bm25_search', {
+        result = call_function('search', {
             'query': '',
-            'top_k': 10
+            'top_k': 10,
+            'mode': 'indexed',
         })
         
         assert 'error' in result
     
     def test_search_pagination(self):
         """Test search respects top_k parameter"""
-        result = call_function('bm25_search', {
+        result = call_function('search', {
             'query': 'dream',
-            'top_k': 3
+            'top_k': 3,
+            'mode': 'indexed',
         })
         
         assert len(result['results']) <= 3
@@ -303,23 +307,27 @@ class TestDreamCountEndpoint:
         assert result1.get('count') == result2.get('count')
     
     def test_dream_count_after_add(self):
-        """Test that count increases after adding dream"""
-        initial_count = call_function('get_dream_count', {})
-        
+        """Test that count increases after adding dream (cache-aware)"""
+        # Use list_dreams total to bypass Firestore cache
+        initial_list = call_function('list_dreams', {'limit': 1, 'offset': 0})
+        initial_total = initial_list['total']
+
         # Add a dream
         add_result = call_function('add_dream', {
             'text': 'Test dream for counting'
         })
-        
+
         if 'dream_id' in add_result:
-            new_count = call_function('get_dream_count', {})
-            
+            # Use list_dreams again for fresh count
+            new_list = call_function('list_dreams', {'limit': 1, 'offset': 0})
+            new_total = new_list['total']
+
             # Clean up
             call_function('delete_dream', {
                 'dream_id': add_result['dream_id']
             })
-            
-            assert new_count['count'] == initial_count['count'] + 1
+
+            assert new_total == initial_total + 1
 
 
 @pytest.mark.integration
@@ -328,9 +336,10 @@ class TestErrorHandling:
     
     def test_search_invalid_top_k(self):
         """Test search with invalid top_k"""
-        result = call_function('bm25_search', {
+        result = call_function('search', {
             'query': 'test',
-            'top_k': 101  # Max is 100
+            'top_k': 101,  # Max is 100
+            'mode': 'indexed',
         })
         
         assert 'error' in result
