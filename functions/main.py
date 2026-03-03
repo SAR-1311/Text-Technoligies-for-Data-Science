@@ -531,6 +531,59 @@ def get_dream_count_http(req: https_fn.Request):
     except Exception as e:
         return https_fn.Response(f"{p} | {e} | fs bad update.")
 
+@https_fn.on_call(region="europe-west3")
+def find_related_dreams(req: https_fn.CallableRequest):
+    """
+    Find dreams semantically similar to a given dream using pgvector cosine distance.
+    Call with: { "dream_id": "<uuid>", "top_k": 8 }
+    Returns:   { "dream_id": "<uuid>", "results": [{ "dream_id", "similarity", "snippet" }] }
+    """
+    data = req.data or {}
+    dream_id = str(data.get("dream_id", "")).strip()
+    top_k = int(data.get("top_k", 8))
+
+    if not dream_id:
+        return {"error": "dream_id is required."}
+    if top_k < 1 or top_k > 50:
+        return {"error": "top_k must be between 1 and 50."}
+
+    try:
+        with db_cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    d.dream_id::text,
+                    1 - (d.embedding <=> root.embedding)  AS similarity,
+                    LEFT(d.content, 200)                  AS snippet
+                FROM dreamscape d
+                CROSS JOIN (
+                    SELECT embedding
+                    FROM   dreamscape
+                    WHERE  dream_id = %s
+                    AND    embedding IS NOT NULL
+                ) AS root
+                WHERE d.dream_id != %s
+                  AND d.embedding IS NOT NULL
+                ORDER BY d.embedding <=> root.embedding
+                LIMIT %s;
+                """,
+                (dream_id, dream_id, top_k),
+            )
+            rows = cur.fetchall()
+
+        results = [
+            {
+                "dream_id": str(row[0]),
+                "similarity": float(row[1]),
+                "snippet": (row[2] or "") + ("…" if len(row[2] or "") >= 200 else ""),
+            }
+            for row in rows
+        ]
+        return {"dream_id": dream_id, "results": results}
+
+    except Exception as e:
+        return {"error": f"find_related_dreams failed: {e}"}
+
 
 # The snippet builder (shared with endpoint responses)
 def _build_snippet(text: str, max_length: int = 200) -> str:
