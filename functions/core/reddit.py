@@ -80,5 +80,20 @@ def fetch_old_dreams(start_before=None, max_posts=95, subreddit=SUBREDDIT) -> tu
 
     return all_dreams, before
 
+
+def fetch_new_dreams(start_after, subreddit="dreams"):
+    import requests
+
+    payload = {
+        'api_key': '918e225bc92c4727c785d08377bccf81', 
+        'url': 'https://reddit.com/r/dreams/new.json', 
+        'output_format': 'json', 
+        'autoparse': 'true' 
+    }
+    r = requests.get('https://api.scraperapi.com/', params=payload)
+    print(r.text)
+
+
 if __name__ == "__main__":
-    fetch_old_dreams()
+    #fetch_old_dreams()
+    fetch_new_dreams(12)

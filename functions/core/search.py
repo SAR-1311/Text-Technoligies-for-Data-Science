@@ -44,11 +44,14 @@ class SearchParams:
         alpha: float = 0.5,
         query_vec_str: str | None = None,
         mode: str=None,
+        length_thresh: int=100,
+        enable_seqscan: bool=True
     ):
         self.query = query
         self.table = table
         self.top_k = top_k
         self.drop_stopwords = drop_stopwords
+        self.length_thresh = length_thresh
         #bum25
         self.bm25_k1 = bm25_k1
         self.bm25_b = bm25_b
@@ -60,6 +63,7 @@ class SearchParams:
         self.query_vec_str = query_vec_str
 
         self.mode = mode
+        self.enable_seqscan = validate_bool(enable_seqscan)
 
     @classmethod
     def wrappa(cls, m: dict) -> "SearchParams":
@@ -75,15 +79,26 @@ class SearchParams:
             vec_k = int(m.get("vec_k", 50)),
             alpha = float(m.get("alpha", 0.8)),
             query_vec_str = m.get("query_vec_str", None),
-            mode = str(m.get("mode", "indexed"))
+            mode = str(m.get("mode", "indexed")),
+            length_thresh=int(m.get("length_thresh", 100)),
+
+            enable_seqscan=validate_bool(m.get("enable_seqscan", True))
 
         )
 
 
 
-
-# def parse_search_inputs(*args, **kwargs) -> Dict[str, Any]:
-#     pass
+def validate_bool(input_txt: str) -> bool:
+    if isinstance(input_txt, str):
+        input_txt = input_txt.lower()
+        if input_txt == "true":
+            return True
+        else:
+            return False
+    elif isinstance(input_txt, bool):
+        return input_txt
+    else:
+        return False
 
 
 # ---------------------------------------------------------------------
@@ -180,11 +195,15 @@ def _fetch_rows_in_batches(
     cur: Any,
     sql: str,
     batch_size: int,
+    params: tuple | None = None,
 ) -> Iterable[Tuple[str, str]]:
     """
     Stream (dream_id, text) rows from a cursor in fixed-size batches.
     """
-    cur.execute(sql)
+    if params:
+        cur.execute(sql, params)
+    else:
+        cur.execute(sql)
 
     while True:
         batch = cur.fetchmany(batch_size)
@@ -215,6 +234,7 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
     table = search_params.table
     top_k = search_params.top_k
     drop_stopwords = search_params.drop_stopwords
+    enable_seqscan = search_params.enable_seqscan
 
 
     query_tokens = tokenise(query, drop_stopwords=drop_stopwords)
@@ -222,6 +242,7 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
         return {
             "query": query,
             "query_tokens": [],
+            "enable_seqscan": enable_seqscan,
             "method": "indexed_tsvector",
             "results": [],
         }
@@ -229,6 +250,8 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
     ts_query = " & ".join(query_tokens)
 
     with db_cursor() as cur:
+        cur.execute(f"SET enable_seqscan = {'on' if enable_seqscan else 'off'};")
+        
         cur.execute(
             f"""
             SELECT 
@@ -236,11 +259,11 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
                 content,
                 ts_rank(text_tokens, to_tsquery('english', %s)) AS score
             FROM {table}
-            WHERE text_tokens @@ to_tsquery('english', %s)
+            WHERE text_tokens @@ to_tsquery('english', %s) AND content_length >= %s
             ORDER BY score DESC
             LIMIT %s;
             """,
-            (ts_query, ts_query, top_k),
+            (ts_query, ts_query, search_params.length_thresh, top_k),
         )
 
         hits: List[SearchHit] = []
@@ -258,6 +281,7 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
     return {
         "query": query,
         "query_tokens": query_tokens,
+        "enable_seqscan": enable_seqscan,
         "method": "indexed_tsvector",
         "results": [hit.__dict__ for hit in hits],
     }
@@ -283,6 +307,7 @@ def bm25_search_full_scan(search_params: SearchParams) -> Dict[str, Any]:
     k1 = search_params.bm25_k1
     b = search_params.bm25_b
     drop_stopwords = search_params.drop_stopwords
+    enable_seqscan = search_params.enable_seqscan
 
     query_tokens = tokenise(query, drop_stopwords=drop_stopwords)
     if not query_tokens:
@@ -300,7 +325,9 @@ def bm25_search_full_scan(search_params: SearchParams) -> Dict[str, Any]:
     query_terms = list(query_term_frequencies.keys())
     query_terms_set = set(query_terms)
 
-    sql = f"SELECT dream_id, content FROM {table};"
+
+
+    sql = f"SELECT dream_id, content FROM {table} WHERE content_length >= %s;"
 
     # ------------------------------------------------------------------
     # PASS 1: compute df for query terms and average document length
@@ -310,7 +337,8 @@ def bm25_search_full_scan(search_params: SearchParams) -> Dict[str, Any]:
     total_len = 0
 
     with db_cursor() as cur:
-        for _dream_id, text in _fetch_rows_in_batches(cur, sql, batch_size):
+        cur.execute(f"SET enable_seqscan = {'on' if enable_seqscan else 'off'};")
+        for _dream_id, text in _fetch_rows_in_batches(cur, sql, batch_size, (search_params.length_thresh,)):
             tokens = tokenise(text, drop_stopwords=drop_stopwords)
 
             doc_len = len(tokens)
@@ -332,9 +360,10 @@ def bm25_search_full_scan(search_params: SearchParams) -> Dict[str, Any]:
     # PASS 2: compute scores and maintain a fixed-size top_k heap
     # ------------------------------------------------------------------
     heap: List[Tuple[float, int, SearchHit]] = []
-
+    
     with db_cursor() as cur:
-        for dream_id, text in _fetch_rows_in_batches(cur, sql, batch_size):
+        cur.execute(f"SET enable_seqscan = {'on' if enable_seqscan else 'off'};")
+        for dream_id, text in _fetch_rows_in_batches(cur, sql, batch_size, (search_params.length_thresh,)):
             tokens = tokenise(text, drop_stopwords=drop_stopwords)
             doc_len = len(tokens)
 
@@ -376,6 +405,7 @@ def bm25_search_full_scan(search_params: SearchParams) -> Dict[str, Any]:
     return {
         "query": query,
         "query_tokens": query_tokens,
+        "enable_seqscan": enable_seqscan,
         "stats": {
             "n_docs": n_docs,
             "avgdl": avgdl,
@@ -405,27 +435,31 @@ def vector_search(search_params: SearchParams) -> Dict[str, List[Dict[str, Any] 
     query_vec_str = search_params.query_vec_str
     top_k = search_params.top_k
     table = search_params.table
+    enable_seqscan = search_params.enable_seqscan
 
     res = {
         "query": query,
         "method": "vector",
         "top_k": top_k,
+        "enable_seqscan": enable_seqscan,
         "results": [],
         "error": None
     }
 
     try:
         with db_cursor() as cur:
+            cur.execute(f"SET enable_seqscan = {'on' if enable_seqscan else 'off'};")
+
             sql = f"""
             SELECT dream_id,
                 content,
                 1 - (embedding <=> %s) AS similarity
             FROM {table}
-            WHERE embedding IS NOT NULL
+            WHERE embedding IS NOT NULL AND content_length >= %s
             ORDER BY embedding <=> %s
             LIMIT %s;
             """
-            cur.execute(sql, (query_vec_str, query_vec_str, top_k))
+            cur.execute(sql, (query_vec_str, search_params.length_thresh, query_vec_str, top_k))
 
             results: List[Dict[str, Any]] = []
 
@@ -469,9 +503,11 @@ def hybrid_search(search_params: SearchParams) -> Dict[str, Any]:
 
     where `normalised_lex_score` and `similarity_01` are both in [0, 1].
     """
+    enable_seqscan = search_params.enable_seqscan
     final_results = {
         "method": "hybrid",
         "results": [],
+        "enable_seqscan": enable_seqscan,
         "error": None
     }
     
@@ -493,6 +529,8 @@ def hybrid_search(search_params: SearchParams) -> Dict[str, Any]:
             table=table,
             top_k=lex_k,
             drop_stopwords=search_params.drop_stopwords,
+            length_thresh=search_params.length_thresh,
+            enable_seqscan=enable_seqscan,
         )
         lexical_result = bm25_search_indexed(lexical_params)
         lexical_hits = lexical_result.get("results", []) or []
@@ -502,7 +540,9 @@ def hybrid_search(search_params: SearchParams) -> Dict[str, Any]:
             query=query,
             table=table,
             top_k=vec_k,
-            query_vec_str=search_params.query_vec_str
+            query_vec_str=search_params.query_vec_str,
+            length_thresh=search_params.length_thresh,
+            enable_seqscan=enable_seqscan,
         )
         vector_hits = vector_search(vector_params)["results"]
 
@@ -588,4 +628,5 @@ SEARCH_MODES = {
 
 if __name__ == "__main__":
     p = SearchParams(query="test")
-    print(bm25_search_indexed(p))
+    print(p.enable_seqscan)
+    

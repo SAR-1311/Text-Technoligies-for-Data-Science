@@ -47,6 +47,14 @@ def add_dream_pipeline(dreams: list[Dream]):
     add_dreams_to_sql(dreams)
 
 
+@https_fn.on_request(region="europe-west3", memory=1024)
+def test_function(req: https_fn.Request):
+    with db_cursor() as cur:
+        cur.execute(f"SET enable_seqscan = {'on' if True else 'off'};")
+
+    return https_fn.Response("done")
+
+
 # ---------------------------------------------------------------------
 # Reddit scraper endpoints
 # ---------------------------------------------------------------------
@@ -179,7 +187,7 @@ def get_dream(req: https_fn.CallableRequest):
                 """
                 SELECT dream_id, title, text
                 FROM dreamscape 
-                WHERE id::text = %s
+                WHERE dream_id::text = %s
                 """,
                 (dream_id,),
             )
@@ -333,18 +341,23 @@ def list_dreams(req: https_fn.CallableRequest):
 # Search endpoints
 # ---------------------------------------------------------------------
 
-@https_fn.on_call(region="europe-west3", memory=1024, min_instances=1)
+@https_fn.on_call(region="europe-west3", memory=1024)
 def search(req: https_fn.CallableRequest):
-
-    search_params = SearchParams.wrappa(req.args)
+    # print("aseach fucnoin aisdhaoidhaoisdiaod")
+    # return {"results": "hello"}
+    print(req)
+    print()
+    print(req.data)
+    search_params = SearchParams.wrappa(req.data)
 
     search_mode = search_params.mode
     if search_mode not in SEARCH_MODES:
-        return {"error": f"Invalid search mode. Must be one of: indexed, full_scan."}
+        return {"error": f"Invalid search mode. Must be one of: {SEARCH_MODES.keys()}"}
 
-    start_time = time()
+    
     search_fn = SEARCH_MODES[search_mode]
     
+    start_time = time()
     res_dict = search_fn(search_params)
     run_time = time() - start_time
     res_dict["runtime_seconds"] = run_time
