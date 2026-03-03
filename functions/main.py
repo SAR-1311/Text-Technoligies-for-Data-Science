@@ -164,37 +164,6 @@ def add_dream(req: https_fn.CallableRequest):
         return {"error": f"Failed to add dream: {e}"}
 
 
-@https_fn.on_call(region="europe-west3", secrets=_DB_SECRETS)
-def get_dream(req: https_fn.CallableRequest):
-
-    # Get the dream id from the request
-    data = req.data or {}
-    dream_id = str(data.get("dream_id", "")).strip()
-
-    # Ensure dream_id is provided
-    if not dream_id:
-        return {"error": "dream_id is required."}
-
-    # Fetch the dream from the database
-    try:
-        with db_cursor() as cur:
-
-            cur.execute(
-                "SELECT dream_id, title, content FROM dreamscape WHERE dream_id = %s;",
-                (dream_id,)
-            )
-            row = cur.fetchone()
-
-            if row is None:
-                return {"error": "Dream not found."}
-
-            return {
-                "dream_id": str(row[0]),
-                "title": row[1] or "",
-                "text": row[2] or "",
-            }
-    except Exception as e:
-        return {"error": f"Failed to get dream: {e}"}
 
 
 @https_fn.on_call(region="europe-west3", secrets=_ALL_SECRETS)
@@ -213,31 +182,7 @@ def update_dream(req: https_fn.CallableRequest):
     if not text:
         return {"error": "text is required."}
 
-    try:
-        # Re-embed the updated text
-        embedding = embed_txt(text)
-        embedding_str = "[" + ",".join(map(str, embedding)) + "]"
-
-        # Update the dream in the database
-        with db_cursor() as cur:
-
-            cur.execute(
-                """UPDATE dreamscape
-                   SET content = %s, body = %s, embedding = %s::vector
-                   WHERE dream_id = %s;""",
-                (text, text, embedding_str, dream_id)
-            )
-
-            if cur.rowcount == 0:
-                return {"error": "Dream not found."}
-
-            return {"success": True, "dream_id": dream_id, "message": "Dream updated."}
-
-    except Exception as e:
-        return {"error": f"Failed to update dream: {e}"}
-
-
-@https_fn.on_call(region="europe-west3", secrets=_DB_SECRETS)
+@https_fn.on_call(region="europe-west3")
 def delete_dream(req: https_fn.CallableRequest):
 
     # Get the dream id from the request
@@ -258,7 +203,74 @@ def delete_dream(req: https_fn.CallableRequest):
         return {"error": f"Failed to delete dream: {e}"}
 
 
-@https_fn.on_call(region="europe-west3", secrets=_DB_SECRETS)
+@https_fn.on_request(region="europe-west3")
+def get_dream_count_http(req: https_fn.Request):
+
+        p = ""
+
+        try:
+            t0 = time()
+            count, lut = FirebaseDB.get_doc_db_count_cache()
+            p += f"cache get success {count}, {lut} @ {time() - t0}s | "
+        except Exception as e:
+            p += f"err getting cache {e} | "
+
+        delta = datetime.now().timestamp() - lut
+
+        # Return cached value if fresh
+        if delta < 60:
+            return https_fn.Response(f"{p} count: {count}, no update: {delta}s")
+
+        # Fetch fresh count
+        try:
+            t0 = time()
+            with db_cursor() as cur:
+                cur.execute("SELECT COUNT(*) FROM dreamscape;")
+                count = cur.fetchone()[0]
+            p += f"success reading db {count} @ {time() - t0}s | "
+        except Exception as e:
+            p += f"err reading db {e} | "
+
+        # Write to cache
+        try:
+            FirebaseDB.set_doc_db_count_cache(count, datetime.now().timestamp())
+            return https_fn.Response(f"{p} fs update success | count: {count}, update, {delta}s")
+        except Exception as e:
+            return https_fn.Response(f"{p} | {e} | fs bad update.")
+
+
+# ---------------------------------------------------------------------
+# Dream count endpoints
+# ---------------------------------------------------------------------
+
+@https_fn.on_call(region="europe-west3")
+def get_dream_count(req: https_fn.CallableRequest):
+
+    try:
+        # Check the firestore cache first
+        count, lut = FirebaseDB.get_doc_db_count_cache()
+        delta = datetime.now().timestamp() - lut
+
+        # Return cached value if fresh enough
+        if delta < 60:
+            return {"count": count}
+
+        # Fetch a fresh count from the database
+        with db_cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM dreamscape;")
+            count = cur.fetchone()[0]
+
+        # Update the cache
+        FirebaseDB.set_doc_db_count_cache(count, datetime.now().timestamp())
+
+        return {"count": count}
+
+    except Exception as e:
+        return {"error": f"Failed to retrieve dream count: {e}"}
+
+
+
+@https_fn.on_call(region="europe-west3")
 def random_dream(req: https_fn.CallableRequest):
 
     try:
@@ -284,7 +296,45 @@ def random_dream(req: https_fn.CallableRequest):
         return {"error": f"Failed to get random dream: {e}"}
 
 
-@https_fn.on_call(region="europe-west3", secrets=_DB_SECRETS)
+@https_fn.on_request(region="europe-west3", secrets=_ALL_SECRETS)
+def search_http(req: https_fn.Request):
+    search_params = SearchParams.wrappa(req.args)
+
+    search_mode = search_params.mode
+    if search_mode not in SEARCH_MODES:
+        return https_fn.Response("wrong search mode arg")
+
+    search_fn = SEARCH_MODES[search_mode]
+
+    start_time = time()
+    res_dict = search_fn(search_params)
+    run_time = time() - start_time
+    res_dict["runtime_seconds"] = run_time
+
+    return res_dict
+
+
+
+@https_fn.on_call(region="europe-west3", memory=1024)
+def search(req: https_fn.CallableRequest):
+
+    search_params = SearchParams.wrappa(req.args)
+
+    search_mode = search_params.mode
+    if search_mode not in SEARCH_MODES:
+        return {"error": f"Invalid search mode. Must be one of: indexed, full_scan."}
+
+    start_time = time()
+    search_fn = SEARCH_MODES[search_mode]
+    
+    res_dict = search_fn(search_params)
+    run_time = time() - start_time
+    res_dict["runtime_seconds"] = run_time
+
+    return res_dict
+
+
+@https_fn.on_call(region="europe-west3")
 def list_dreams(req: https_fn.CallableRequest):
 
     # Get the pagination params
@@ -337,88 +387,6 @@ def list_dreams(req: https_fn.CallableRequest):
         return {"error": f"Failed to list dreams: {e}"}
 
 
-# ---------------------------------------------------------------------
-# Search endpoints
-# ---------------------------------------------------------------------
-
-@https_fn.on_call(region="europe-west3", secrets=_ALL_SECRETS)
-def search(req: https_fn.CallableRequest):
-
-    # Get the search parameters from the request
-    data = req.data or {}
-    search_mode = data.get("mode", "indexed")
-
-    # Validate the search mode
-    if search_mode not in SEARCH_MODES:
-        return {"error": f"Invalid search mode. Must be one of: {', '.join(SEARCH_MODES.keys())}"}
-
-    # Get the query text
-    query = str(data.get("query", "")).strip()
-
-    if not query:
-        if search_mode in {"vector", "hybrid"}:
-            return {"error": "query is required for vector search modes."}
-        return {"error": "query is required."}
-
-    # Validate top_k
-    top_k = int(data.get("top_k", 20))
-
-    if top_k < 1 or top_k > 100:
-        return {"error": "top_k must be between 1 and 100."}
-
-    # Build the search params
-    search_params = SearchParams(
-        query=query,
-        top_k=top_k,
-        bm25_k1=float(data.get("k1", 1.5)),
-        bm25_b=float(data.get("b", 0.75)),
-        bm25_batch=int(data.get("batch_size", 1000)),
-        drop_stopwords=data.get("drop_stopwords", True),
-    )
-
-    # Run the search
-    search_fn = SEARCH_MODES[search_mode]
-
-    try:
-        return search_fn(search_params)
-    except Exception as e:
-        return {"error": f"Search failed: {e}"}
-
-
-@https_fn.on_request(region="europe-west3", secrets=_ALL_SECRETS)
-def search_http(req: https_fn.Request):
-
-    # Get the search mode from query params
-    search_mode = req.args.get("mode", "indexed")
-
-    # Validate the search mode
-    if search_mode not in SEARCH_MODES:
-        return https_fn.Response(f"Invalid search mode. Must be one of: {', '.join(SEARCH_MODES.keys())}", status=400)
-
-    # Get the query text
-    query = req.args.get("query", "").strip()
-
-    if not query:
-        return https_fn.Response("query parameter is required.", status=400)
-
-    # Build the search params
-    search_params = SearchParams(
-        query=query,
-        top_k=int(req.args.get("top_k", 20)),
-        bm25_k1=float(req.args.get("k1", 1.5)),
-        bm25_b=float(req.args.get("b", 0.75)),
-        bm25_batch=int(req.args.get("batch_size", 1000)),
-        drop_stopwords=req.args.get("drop_stopwords", "true").lower() == "true",
-    )
-
-    # Run the search
-    search_fn = SEARCH_MODES[search_mode]
-
-    try:
-        return search_fn(search_params)
-    except Exception as e:
-        return https_fn.Response(f"Search failed: {e}", status=500)
-
 
 # ---------------------------------------------------------------------
 # Dream analysis (Gemini)
@@ -465,71 +433,6 @@ def analyse_dream(req: https_fn.CallableRequest):
     except Exception as e:
         return {"error": f"Analysis failed: {e}"}
 
-
-# ---------------------------------------------------------------------
-# Dream count endpoints
-# ---------------------------------------------------------------------
-
-@https_fn.on_call(region="europe-west3", secrets=_DB_SECRETS)
-def get_dream_count(req: https_fn.CallableRequest):
-
-    try:
-        # Check the firestore cache first
-        count, lut = FirebaseDB.get_doc_db_count_cache()
-        delta = datetime.now().timestamp() - lut
-
-        # Return cached value if fresh enough
-        if delta < 60:
-            return {"count": count}
-
-        # Fetch a fresh count from the database
-        with db_cursor() as cur:
-            cur.execute("SELECT COUNT(*) FROM dreamscape;")
-            count = cur.fetchone()[0]
-
-        # Update the cache
-        FirebaseDB.set_doc_db_count_cache(count, datetime.now().timestamp())
-
-        return {"count": count}
-
-    except Exception as e:
-        return {"error": f"Failed to retrieve dream count: {e}"}
-
-
-@https_fn.on_request(region="europe-west3", secrets=_DB_SECRETS)
-def get_dream_count_http(req: https_fn.Request):
-
-    p = ""
-
-    try:
-        t0 = time()
-        count, lut = FirebaseDB.get_doc_db_count_cache()
-        p += f"cache get success {count}, {lut} @ {time() - t0}s | "
-    except Exception as e:
-        p += f"err getting cache {e} | "
-
-    delta = datetime.now().timestamp() - lut
-
-    # Return cached value if fresh
-    if delta < 60:
-        return https_fn.Response(f"{p} count: {count}, no update: {delta}s")
-
-    # Fetch fresh count
-    try:
-        t0 = time()
-        with db_cursor() as cur:
-            cur.execute("SELECT COUNT(*) FROM dreamscape;")
-            count = cur.fetchone()[0]
-        p += f"success reading db {count} @ {time() - t0}s | "
-    except Exception as e:
-        p += f"err reading db {e} | "
-
-    # Write to cache
-    try:
-        FirebaseDB.set_doc_db_count_cache(count, datetime.now().timestamp())
-        return https_fn.Response(f"{p} fs update success | count: {count}, update, {delta}s")
-    except Exception as e:
-        return https_fn.Response(f"{p} | {e} | fs bad update.")
 
 @https_fn.on_call(region="europe-west3")
 def find_related_dreams(req: https_fn.CallableRequest):
@@ -584,6 +487,37 @@ def find_related_dreams(req: https_fn.CallableRequest):
     except Exception as e:
         return {"error": f"find_related_dreams failed: {e}"}
 
+@https_fn.on_call(region="europe-west3")
+def get_dream(req: https_fn.CallableRequest):
+
+    # Get the dream id from the request
+    data = req.data or {}
+    dream_id = str(data.get("dream_id", "")).strip()
+
+    # Ensure dream_id is provided
+    if not dream_id:
+        return {"error": "dream_id is required."}
+
+    # Fetch the dream from the database
+    try:
+        with db_cursor() as cur:
+
+            cur.execute(
+                "SELECT dream_id, title, content FROM dreamscape WHERE dream_id = %s;",
+                (dream_id,)
+            )
+            row = cur.fetchone()
+
+            if row is None:
+                return {"error": "Dream not found."}
+
+            return {
+                "dream_id": str(row[0]),
+                "title": row[1] or "",
+                "text": row[2] or "",
+            }
+    except Exception as e:
+        return {"error": f"Failed to get dream: {e}"}
 
 # The snippet builder (shared with endpoint responses)
 def _build_snippet(text: str, max_length: int = 200) -> str:
