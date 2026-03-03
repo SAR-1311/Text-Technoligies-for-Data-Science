@@ -4,9 +4,8 @@ import 'package:cloud_functions/cloud_functions.dart';
 import '../models/search_result.dart';
 
 class DreamService {
-  static final FirebaseFunctions _functions = FirebaseFunctions.instanceFor(
-    region: 'europe-west3',
-  );
+  static final FirebaseFunctions _functions =
+      FirebaseFunctions.instanceFor(region: 'europe-west3');
 
   static const String _searchApi =
       'https://dream-search-api-389379837717.europe-west3.run.app/search';
@@ -27,10 +26,6 @@ class DreamService {
 
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     final raw = List<Map<String, dynamic>>.from(data['results'] ?? []);
-
-    for (final r in raw) {
-      print('RAW SEARCH RESULT: $r');
-    }
 
     return raw.map((r) {
       return SearchResult.fromMap({
@@ -63,33 +58,20 @@ class DreamService {
   }
 
   static Future<Map<String, dynamic>> getDream(String dreamId) async {
-    print('GET DREAM CALLED WITH ID: $dreamId');
     final callable = _functions.httpsCallable('get_dream');
     final result = await callable.call({'dream_id': dreamId});
     return Map<String, dynamic>.from(result.data);
   }
 
-  static Future<Map<String, dynamic>> listDreams({
-    int limit = 20,
-    int offset = 0,
-  }) async {
+  static Future<Map<String, dynamic>> listDreams({int limit = 20, int offset = 0}) async {
     final callable = _functions.httpsCallable('list_dreams');
     final result = await callable.call({'limit': limit, 'offset': offset});
     return Map<String, dynamic>.from(result.data);
   }
 
   static Future<Map<String, dynamic>> analyseDream(String dreamId) async {
-    final id = dreamId.trim();
-    if (id.isEmpty) {
-      throw Exception("Dream id is empty.");
-    }
-
-    final callable = FirebaseFunctions.instanceFor(
-      region: 'europe-west3', // MUST match backend
-    ).httpsCallable('analyse_dream');
-
-    final result = await callable.call({'id': id}); // IMPORTANT
-
+    final callable = _functions.httpsCallable('analyse_dream');
+    final result = await callable.call({'id': dreamId});
     return Map<String, dynamic>.from(result.data);
   }
 
@@ -114,3 +96,4 @@ class DreamService {
     return Map<String, dynamic>.from(result.data);
   }
 }
+

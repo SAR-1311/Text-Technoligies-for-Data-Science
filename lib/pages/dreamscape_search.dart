@@ -5,7 +5,7 @@ import '../services/dream_service.dart';
 import '../models/search_result.dart';
 import '../theme/colors.dart';
 import '../widgets/liquid_glass_container.dart';
-import '../pages/dream_graph_page.dart';
+import 'dream_graph_page.dart';
 
 class DreamscapeSearch extends StatefulWidget {
   const DreamscapeSearch({super.key});
