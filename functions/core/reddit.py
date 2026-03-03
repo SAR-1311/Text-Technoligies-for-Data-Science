@@ -1,5 +1,5 @@
 import time
-
+from datetime import datetime, timezone
 import requests
 
 try:
@@ -9,10 +9,10 @@ except ImportError:
 
 
 COOL_DOWN = 3
-SUBREDDIT = "dreams"
+#SUBREDDIT = "dreams"
+SUBREDDIT = "DreamInterpretation"
 
-
-def fetch_old_dreams(start_before=None, max_posts=95) -> tuple[list[Dream], int | None]:
+def fetch_old_dreams(start_before=None, max_posts=95, subreddit=SUBREDDIT) -> tuple[list[Dream], int | None]:
 
     # The url to get the reddit posts
     base_url = "https://api.pullpush.io/reddit/search/submission"
@@ -24,7 +24,7 @@ def fetch_old_dreams(start_before=None, max_posts=95) -> tuple[list[Dream], int 
     while len(all_dreams) < max_posts:
         # The params to get the reddit posts
         params = {
-            "subreddit": SUBREDDIT,
+            "subreddit": subreddit,
             "size": 75,
             "sort": "desc",
             "sort_type": "created_utc",
@@ -48,7 +48,7 @@ def fetch_old_dreams(start_before=None, max_posts=95) -> tuple[list[Dream], int 
             break
 
         batch_min_utc = min(int(d["created_utc"]) for d in response_data)
-        print(f"min batch utc {batch_min_utc}, batch size {len(response_data)}")
+        print(f"min batch utc {batch_min_utc}, {datetime.fromtimestamp(batch_min_utc, tz=timezone.utc)},  batch size {len(response_data)}")
         next_before = batch_min_utc - 1
 
         # Loop through the response dream data
@@ -81,4 +81,4 @@ def fetch_old_dreams(start_before=None, max_posts=95) -> tuple[list[Dream], int 
     return all_dreams, before
 
 if __name__ == "__main__":
-    fetch_old_dreams(1448908104)
+    fetch_old_dreams()

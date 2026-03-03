@@ -2,18 +2,14 @@ import os
 from contextlib import contextmanager
 
 import sqlalchemy
-from google.cloud.sql.connector import Connector
 from sqlalchemy.pool import QueuePool
+from google.cloud.sql.connector import Connector
+from typing import Optional
+import time
+import os
 
 _engine = None
 _connector = None
-
-
-def _require_env(name: str) -> str:
-    value = os.environ.get(name)
-    if value:
-        return value
-    raise RuntimeError(f"Missing required environment variable: {name}")
 
 
 def _init_engine():
@@ -33,11 +29,20 @@ def _init_engine():
 
     _connector = Connector()
 
-    # Read required env vars from Firebase secrets/runtime
+    # Read from env (Firebase secrets)
+    instance_connection_name = os.environ.get("INSTANCE_CONNECTION_NAME") or "dreamscape-f5bcc:europe-west3:dreamscape"
+    db_user = os.environ.get("DB_USER") or "postgres"
+    db_pass = os.environ.get("DB_PASS") or "HhdKNR?9l^:%Tc=+"
+    db_name = "test_db" #or os.environ.get("DB_NAME")
+
+    """
     instance_connection_name = _require_env("INSTANCE_CONNECTION_NAME")
     db_user = _require_env("DB_USER")
     db_pass = _require_env("DB_PASS")
     db_name = _require_env("DB_NAME")
+    """
+
+    
 
     def getconn():
         return _connector.connect(

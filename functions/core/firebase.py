@@ -48,9 +48,15 @@ class FirebaseDB:
         return scraper_live_data_doc_dict.get("total_scraped")
 
     @classmethod
-    def get_doc_earliest(cls):
+    def get_doc_earliest(cls, subreddit=""):
         cls._init()
-        return int(cls.get_live_data_doc_dict().get("earliest").timestamp())
+        try:
+            earl = int(cls.get_live_data_doc_dict().get(f"earliest_{subreddit}").timestamp())
+        except:
+            earl = datetime.now(timezone.utc)
+            cls.get_live_data_doc_ref().update({f"earliest_{subreddit}": earl})
+
+        return earl
 
     @classmethod
     def get_doc_db_count_cache(cls):

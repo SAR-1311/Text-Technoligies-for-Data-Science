@@ -4,11 +4,11 @@ import uuid
 from firebase_functions import https_fn, scheduler_fn
 from datetime import datetime, timezone
 from time import time
-
+import os
 
 from core.dream import Dream
 from core.llm import analyse_dream_text, embed_dreams, embed_txt
-from core.reddit import fetch_old_dreams
+from core.reddit import fetch_old_dreams, SUBREDDIT
 from core.search import SEARCH_MODES, SearchParams
 from core.sql import add_dreams_to_sql, delete_dream_from_sql
 from core.utils import time2timestr
@@ -53,67 +53,68 @@ def add_dream_pipeline(dreams: list[Dream]):
 
 @https_fn.on_request(region="europe-west3", memory=1024, timeout_sec=30, secrets=_ALL_SECRETS)
 def get_newest_dreams_http(req: https_fn.Request):
-
-    p = ""
-    t0 = time()
-
-    # Get the earliest timestamp from firestore
     try:
-        earliest = FirebaseDB.get_doc_earliest()
-        p += f"earliest got: {earliest} @ {time() - t0}s | "
+        _subreddit = req.args.get("subreddit", SUBREDDIT)
+        p = ""
+        t0 = time()
+        try:
+            earliest_subr = FirebaseDB.get_doc_earliest(subreddit=_subreddit)
+            p += f"earliest got r/{_subreddit}: {earliest_subr} @ {time() - t0}s | "
+        except Exception as e:
+            p += f"error getting earliest r/{_subreddit} @ {time() - t0} {e}s | "
+        
+        # Get the old posts
+        try:
+            t1 = time()
+            dreams, new_earliest = fetch_old_dreams(start_before=earliest_subr, subreddit=_subreddit)
+            p += f"dreams got @ {time() - t1}s | "
+        except Exception as e:
+            p += f"error fetching dr @ {time() - t1}s {e} |"
+        
+        # Add the dream to the pipeline
+        try:
+            t2 = time()
+            add_dream_pipeline(dreams)
+            p += f"added to db @ {time() - t2}s | "
+        except Exception as e:
+            p += f"error writing to db @ {time() - t2}s {e} |"
+
+        # Update the earliest timestamp and total scraped in firestore
+        try:
+            t3 = time()
+            FirebaseDB.get_scraper_data().document("archive_data").update({
+                f"earliest_{_subreddit}": datetime.fromtimestamp(new_earliest, tz=timezone.utc),
+                "total_scraped": FirebaseDB.get_total_scraped() + len(dreams)
+            })
+            p += f"meta data set earliest_{_subreddit} @ {time() - t3}s |"
+        except Exception as e:
+            p += f"error writing meta data @ {time() - t3}s {e}|"
+
+            
+        try:
+            return https_fn.Response(f"{p} | added {len(dreams)} new dreams, earliest: {new_earliest} ({time2timestr(new_earliest)})")
+        except Exception as e:
+            p += f"error return {e}"
+            return https_fn.Response(f"err: {p}")
     except Exception as e:
-        p += f"error getting earliest @ {time() - t0} {e}s | "
-
-    # Fetch old posts from Reddit
-    try:
-        t1 = time()
-        dreams, new_earliest = fetch_old_dreams(start_before=earliest)
-        p += f"dreams got @ {time() - t1}s | "
-    except Exception as e:
-        p += f"error fetching dr @ {time() - t1}s {e} |"
-
-    # Run the dreams through the pipeline
-    try:
-        t2 = time()
-        add_dream_pipeline(dreams)
-        p += f"added to db @ {time() - t2}s | "
-    except Exception as e:
-        p += f"error writing to db @ {time() - t2}s {e} |"
-
-    # Update the earliest timestamp and total scraped in firestore
-    try:
-        t3 = time()
-        FirebaseDB.get_scraper_data().document("archive_data").set({
-            "earliest": datetime.fromtimestamp(new_earliest, tz=timezone.utc),
-            "total_scraped": FirebaseDB.get_total_scraped() + len(dreams)
-        })
-        p += f"meta data set @ {time() - t3}s |"
-    except Exception as e:
-        p += f"error writing meta data @ {time() - t3}s {e}|"
-
-    # Return the result summary
-    try:
-        return https_fn.Response(f"{p} | added {len(dreams)} new dreams, earliest: {new_earliest} ({time2timestr(new_earliest)})")
-    except Exception as e:
-        p += f"error return {e}"
-        return https_fn.Response(f"err: {p}")
+        return https_fn.Response(f"main err {e}")
 
 
-@scheduler_fn.on_schedule(schedule="every 3 minutes", region="europe-west3", timeout_sec=30, memory=1024, secrets=_ALL_SECRETS)
+@scheduler_fn.on_schedule(schedule="every 10 minutes", region="europe-west3", timeout_sec=30, memory=1024, secrets=_ALL_SECRETS)
 def get_newest_dreams(event):
 
     # Get the earliest timestamp
-    earliest = FirebaseDB.get_doc_earliest()
+    earliest = FirebaseDB.get_doc_earliest(subreddit=SUBREDDIT)
 
     # Fetch dreams from Reddit
-    dreams, new_earliest = fetch_old_dreams(start_before=earliest)
+    dreams, new_earliest = fetch_old_dreams(start_before=earliest, subreddit=SUBREDDIT)
 
     # Run through the pipeline
     add_dream_pipeline(dreams)
 
     # Update the firestore metadata
-    FirebaseDB.get_scraper_data().document("archive_data").set({
-        "earliest": datetime.fromtimestamp(new_earliest, tz=timezone.utc),
+    FirebaseDB.get_scraper_data().document("archive_data").update({
+        f"earliest_{SUBREDDIT}": datetime.fromtimestamp(new_earliest, tz=timezone.utc),
         "total_scraped": FirebaseDB.get_total_scraped() + len(dreams)
     })
 
@@ -164,35 +165,34 @@ def add_dream(req: https_fn.CallableRequest):
         return {"error": f"Failed to add dream: {e}"}
 
 
-@https_fn.on_call(region="europe-west3", secrets=_DB_SECRETS)
+@https_fn.on_call(region="europe-west3", secrets=_DB_SECRETS, timeout_sec=60)
 def get_dream(req: https_fn.CallableRequest):
-
-    # Get the dream id from the request
     data = req.data or {}
     dream_id = str(data.get("dream_id", "")).strip()
 
-    # Ensure dream_id is provided
     if not dream_id:
         return {"error": "dream_id is required."}
 
-    # Fetch the dream from the database
     try:
         with db_cursor() as cur:
-
-            cur.execute(
-                "SELECT dream_id, title, content FROM dreamscape WHERE dream_id = %s;",
-                (dream_id,)
+            cur.execute( # sldufhosiudfhgsduf
+                """
+                SELECT dream_id, title, text
+                FROM dreamscape 
+                WHERE id::text = %s
+                """,
+                (dream_id,),
             )
             row = cur.fetchone()
 
-            if row is None:
-                return {"error": "Dream not found."}
+        if row is None:
+            return {"error": f"Dream not found for id={dream_id}"}
 
-            return {
-                "dream_id": str(row[0]),
-                "title": row[1] or "",
-                "text": row[2] or "",
-            }
+        return {
+            "dream_id": str(row[0]),
+            "title": row[1] or "",
+            "text": row[2] or "",
+        }
     except Exception as e:
         return {"error": f"Failed to get dream: {e}"}
 
@@ -284,54 +284,46 @@ def random_dream(req: https_fn.CallableRequest):
         return {"error": f"Failed to get random dream: {e}"}
 
 
-@https_fn.on_call(region="europe-west3", secrets=_DB_SECRETS)
+@https_fn.on_call(region="europe-west3")
 def list_dreams(req: https_fn.CallableRequest):
-
-    # Get the pagination params
+    """
+    List dreams with pagination.
+    Call with: { "limit": 20, "offset": 0 }
+    """
     data = req.data or {}
     limit = int(data.get("limit", 20))
     offset = int(data.get("offset", 0))
 
-    # Validate the limit
     if limit < 1 or limit > 100:
         return {"error": "limit must be between 1 and 100."}
-
-    # Validate the offset
     if offset < 0:
         return {"error": "offset must be non-negative."}
 
     try:
         with db_cursor() as cur:
-
-            # Get the total count
             cur.execute("SELECT COUNT(*) FROM dreamscape;")
             total = cur.fetchone()[0]
 
-            # Fetch the page of dreams
             cur.execute(
-                "SELECT dream_id, title, content FROM dreamscape ORDER BY created_at DESC LIMIT %s OFFSET %s;",
+                "SELECT dream_id, content FROM dreamscape ORDER BY dream_id LIMIT %s OFFSET %s;",
                 (limit, offset)
             )
             rows = cur.fetchall()
 
-            # Build the response list
             dreams = []
             for row in rows:
-
-                content = row[2] or ""
-
+                text = row[1] or ""
                 dreams.append({
                     "dream_id": str(row[0]),
-                    "title": row[1] or "",
-                    "text": content,
-                    "snippet": _build_snippet(content),
+                    "text": text,
+                    "snippet": (text[:200] + "…") if len(text) > 200 else text
                 })
 
             return {
                 "dreams": dreams,
                 "total": total,
                 "limit": limit,
-                "offset": offset,
+                "offset": offset
             }
     except Exception as e:
         return {"error": f"Failed to list dreams: {e}"}
@@ -341,195 +333,225 @@ def list_dreams(req: https_fn.CallableRequest):
 # Search endpoints
 # ---------------------------------------------------------------------
 
-@https_fn.on_call(region="europe-west3", secrets=_ALL_SECRETS)
+@https_fn.on_call(region="europe-west3", memory=1024, min_instances=1)
 def search(req: https_fn.CallableRequest):
 
-    # Get the search parameters from the request
-    data = req.data or {}
-    search_mode = data.get("mode", "indexed")
+    search_params = SearchParams.wrappa(req.args)
 
-    # Validate the search mode
+    search_mode = search_params.mode
     if search_mode not in SEARCH_MODES:
-        return {"error": f"Invalid search mode. Must be one of: {', '.join(SEARCH_MODES.keys())}"}
+        return {"error": f"Invalid search mode. Must be one of: indexed, full_scan."}
 
-    # Get the query text
-    query = str(data.get("query", "")).strip()
-
-    if not query:
-        if search_mode in {"vector", "hybrid"}:
-            return {"error": "query is required for vector search modes."}
-        return {"error": "query is required."}
-
-    # Validate top_k
-    top_k = int(data.get("top_k", 20))
-
-    if top_k < 1 or top_k > 100:
-        return {"error": "top_k must be between 1 and 100."}
-
-    # Build the search params
-    search_params = SearchParams(
-        query=query,
-        top_k=top_k,
-        bm25_k1=float(data.get("k1", 1.5)),
-        bm25_b=float(data.get("b", 0.75)),
-        bm25_batch=int(data.get("batch_size", 1000)),
-        drop_stopwords=data.get("drop_stopwords", True),
-    )
-
-    # Run the search
+    start_time = time()
     search_fn = SEARCH_MODES[search_mode]
+    
+    res_dict = search_fn(search_params)
+    run_time = time() - start_time
+    res_dict["runtime_seconds"] = run_time
 
-    try:
-        return search_fn(search_params)
-    except Exception as e:
-        return {"error": f"Search failed: {e}"}
+    return res_dict
 
 
-@https_fn.on_request(region="europe-west3", secrets=_ALL_SECRETS)
+
+@https_fn.on_request(region="europe-west3", memory=1024)
 def search_http(req: https_fn.Request):
+    search_params = SearchParams.wrappa(req.args)
 
-    # Get the search mode from query params
-    search_mode = req.args.get("mode", "indexed")
-
-    # Validate the search mode
+    search_mode = search_params.mode
     if search_mode not in SEARCH_MODES:
-        return https_fn.Response(f"Invalid search mode. Must be one of: {', '.join(SEARCH_MODES.keys())}", status=400)
+        return https_fn.Response("wrong search mode arg")
 
-    # Get the query text
-    query = req.args.get("query", "").strip()
-
-    if not query:
-        return https_fn.Response("query parameter is required.", status=400)
-
-    # Build the search params
-    search_params = SearchParams(
-        query=query,
-        top_k=int(req.args.get("top_k", 20)),
-        bm25_k1=float(req.args.get("k1", 1.5)),
-        bm25_b=float(req.args.get("b", 0.75)),
-        bm25_batch=int(req.args.get("batch_size", 1000)),
-        drop_stopwords=req.args.get("drop_stopwords", "true").lower() == "true",
-    )
-
-    # Run the search
     search_fn = SEARCH_MODES[search_mode]
 
-    try:
-        return search_fn(search_params)
-    except Exception as e:
-        return https_fn.Response(f"Search failed: {e}", status=500)
+    start_time = time()
+    res_dict = search_fn(search_params)
+    run_time = time() - start_time
+    res_dict["runtime_seconds"] = run_time
+
+    return res_dict
 
 
 # ---------------------------------------------------------------------
 # Dream analysis (Gemini)
 # ---------------------------------------------------------------------
 
-@https_fn.on_call(region="europe-west3", secrets=_ALL_SECRETS)
+@https_fn.on_call(
+    region="europe-west3",
+    secrets=[
+        "GEMINI_API_KEY",
+        "INSTANCE_CONNECTION_NAME",
+        "DB_USER",
+        "DB_PASS",
+        "DB_NAME",
+    ],
+    memory=512,
+    timeout_sec=60
+)
 def analyse_dream(req: https_fn.CallableRequest):
+    """
+    Callable:
+      { "id": "<dream_id>" }
 
-    # Get the dream id from the request
+    Returns:
+      { id, analysis, cached } OR { error }
+    """
+
     data = req.data or {}
-    dream_id = str(data.get("id", data.get("dream_id", ""))).strip()
-
-    # Ensure dream_id is provided
+    dream_id = str(data.get("id") or data.get("dream_id") or "").strip()
+    print(f"analyse_dream received id={dream_id}")
     if not dream_id:
-        return {"error": "dream_id is required."}
+        return {"error": "Dream id is required."}
 
     try:
-        # Fetch the dream from the database
-        with db_cursor() as cur:
+        api_key = os.environ.get("GEMINI_API_KEY")
+        if not api_key:
+            return {"error": "Gemini API key not configured."}
 
+        client = genai.Client(api_key=api_key)
+
+        with db_cursor() as cur:
+            # Updated for new schema
             cur.execute(
-                "SELECT title, content FROM dreamscape WHERE dream_id = %s;",
-                (dream_id,)
+                """
+                SELECT dream_id, title, body, metadata
+                FROM dreamscape
+                WHERE dream_id = %s
+                """,
+                (dream_id,),
             )
             row = cur.fetchone()
 
-            if row is None:
-                return {"error": "Dream not found."}
+            if not row:
+                return {"error": f"Dream not found for id={dream_id}"}
 
-            title = row[0] or ""
-            content = (row[1] or "").strip()
+            dream_id, title, body, metadata = row
 
-            if not content:
-                return {"error": "Dream text is empty."}
+            title = title or ""
+            body = body or ""
+            metadata = metadata or {}
 
-        # Run analysis with shared LLM helper
-        analysis_text = analyse_dream_text(content, title=title)
+            # Check cached analysis inside metadata JSONB
+            cached_analysis = metadata.get("analysis")
+            if cached_analysis and str(cached_analysis).strip():
+                return {
+                    "id": dream_id,
+                    "analysis": cached_analysis,
+                    "cached": True,
+                }
+
+            # Use content field logic
+            dream_text = f"Title: {title}\n\nBody: {body}"
+
+            prompt = f"""
+You are a supportive psychology-informed assistant.
+
+Analyze the dream below and provide:
+1) Key themes and symbols
+2) Possible emotions or stressors (non-diagnostic)
+3) Three reflective questions
+4) Gentle grounding advice
+5) Two-line summary
+
+Rules:
+- No medical diagnosis
+- Avoid certainty
+- Be empathetic
+
+Dream:
+{dream_text}
+""".strip()
+
+            response = client.models.generate_content(
+                model="gemini-2.0-flash",
+                contents=prompt,
+            )
+
+            analysis = (response.text or "").strip()
+            if not analysis:
+                analysis = "Unable to generate analysis."
+
+            # Store analysis inside metadata JSONB
+            metadata["analysis"] = analysis
+
+            cur.execute(
+                """
+                UPDATE dreamscape
+                SET metadata = %s
+                WHERE dream_id = %s
+                """,
+                (json.dumps(metadata), dream_id),
+            )
 
         return {
-            "dream_id": dream_id,
-            "analysis": analysis_text,
-            "disclaimer": "Note: This is a reflective interpretation for journaling/entertainment only. It is not medical or mental-health advice.",
+            "id": dream_id,
+            "analysis": analysis,
+            "cached": False,
         }
+
     except Exception as e:
-        return {"error": f"Analysis failed: {e}"}
+        return {"error": f"Analysis failed: {str(e)}"}
 
 
 # ---------------------------------------------------------------------
 # Dream count endpoints
 # ---------------------------------------------------------------------
 
-@https_fn.on_call(region="europe-west3", secrets=_DB_SECRETS)
+@https_fn.on_call(region="europe-west3")
 def get_dream_count(req: https_fn.CallableRequest):
-
+    """
+    internal endpoint: returns {"count": number}
+    """
     try:
-        # Check the firestore cache first
-        count, lut = FirebaseDB.get_doc_db_count_cache()
-        delta = datetime.now().timestamp() - lut
+        count, lut = FirebaseDB.get_doc_db_count_cache() # try read from fs "cache"
 
-        # Return cached value if fresh enough
-        if delta < 60:
+        deltaT = datetime.now().timestamp() - lut
+        if (deltaT) < 60:
             return {"count": count}
 
-        # Fetch a fresh count from the database
-        with db_cursor() as cur:
+        with db_cursor() as cur: # update fs if outdated
             cur.execute("SELECT COUNT(*) FROM dreamscape;")
             count = cur.fetchone()[0]
 
-        # Update the cache
         FirebaseDB.set_doc_db_count_cache(count, datetime.now().timestamp())
-
         return {"count": count}
 
     except Exception as e:
         return {"error": f"Failed to retrieve dream count: {e}"}
 
 
-@https_fn.on_request(region="europe-west3", secrets=_DB_SECRETS)
+
+@https_fn.on_request(region="europe-west3")
 def get_dream_count_http(req: https_fn.Request):
-
+    """
+    HTTP endpoint returns run time information
+    """
     p = ""
-
     try:
         t0 = time()
-        count, lut = FirebaseDB.get_doc_db_count_cache()
-        p += f"cache get success {count}, {lut} @ {time() - t0}s | "
+        count, lut = FirebaseDB.get_doc_db_count_cache() # load cached count and timestamp
+        p += f"cache get success {count}, {lut} @ {time()-t0}s | "
     except Exception as e:
         p += f"err getting cache {e} | "
 
-    delta = datetime.now().timestamp() - lut
+    deltaT = datetime.now().timestamp() - lut
+    if (deltaT) < 60: # check if its within 1 min
+        return https_fn.Response(f"{p} count: {count}, no update: {deltaT}s")
 
-    # Return cached value if fresh
-    if delta < 60:
-        return https_fn.Response(f"{p} count: {count}, no update: {delta}s")
-
-    # Fetch fresh count
-    try:
+    try: # update val if more than 1min
         t0 = time()
         with db_cursor() as cur:
             cur.execute("SELECT COUNT(*) FROM dreamscape;")
             count = cur.fetchone()[0]
-        p += f"success reading db {count} @ {time() - t0}s | "
+        p += f"success reading db {count} @ {time()-t0}s | "
     except Exception as e:
         p += f"err reading db {e} | "
-
-    # Write to cache
-    try:
+    
+    try: # write to cache
         FirebaseDB.set_doc_db_count_cache(count, datetime.now().timestamp())
-        return https_fn.Response(f"{p} fs update success | count: {count}, update, {delta}s")
+        return https_fn.Response(f"{p} fs update success | count: {count}, update, {deltaT}s")
     except Exception as e:
         return https_fn.Response(f"{p} | {e} | fs bad update.")
+
 
 @https_fn.on_call(region="europe-west3")
 def find_related_dreams(req: https_fn.CallableRequest):
@@ -553,17 +575,14 @@ def find_related_dreams(req: https_fn.CallableRequest):
                 """
                 SELECT
                     d.dream_id::text,
-                    1 - (d.embedding <=> root.embedding)  AS similarity,
-                    LEFT(d.content, 200)                  AS snippet
+                    1 - (d.embedding <=> root.embedding) AS similarity,
+                    LEFT(d.content, 200) AS snippet
                 FROM dreamscape d
                 CROSS JOIN (
-                    SELECT embedding
-                    FROM   dreamscape
-                    WHERE  dream_id = %s
-                    AND    embedding IS NOT NULL
+                    SELECT embedding FROM dreamscape
+                    WHERE dream_id = %s AND embedding IS NOT NULL
                 ) AS root
-                WHERE d.dream_id != %s
-                  AND d.embedding IS NOT NULL
+                WHERE d.dream_id != %s AND d.embedding IS NOT NULL
                 ORDER BY d.embedding <=> root.embedding
                 LIMIT %s;
                 """,
@@ -583,6 +602,7 @@ def find_related_dreams(req: https_fn.CallableRequest):
 
     except Exception as e:
         return {"error": f"find_related_dreams failed: {e}"}
+
 
 
 # The snippet builder (shared with endpoint responses)
