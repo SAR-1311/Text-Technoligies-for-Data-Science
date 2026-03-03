@@ -126,10 +126,8 @@ def get_newest_dreams(event):
 
 
 
-@https_fn.on_request(region="europe-west3")
+@https_fn.on_call(region="europe-west3")
 def add_dream(req: https_fn.CallableRequest):
-
-    # Get the title, body, content, subreddit, created_utc, date, score, author, num_comments, url, over_18 from the request data
     data = req.data or {}
     title = data.get("title", "")
     body = data.get("body", "")
@@ -143,7 +141,6 @@ def add_dream(req: https_fn.CallableRequest):
     url = data.get("url", "")
     over_18 = data.get("over_18", False)
 
-    # Create a dream object
     dream = Dream(
         dream_id=str(uuid.uuid4()),
         title=title,
@@ -159,22 +156,20 @@ def add_dream(req: https_fn.CallableRequest):
         over_18=over_18,
     )
 
-    # Add the dream to the pipeline
     add_dream_pipeline([dream])
+    return {"success": True, "dream_id": dream.dream_id}
 
-
-@https_fn.on_request(region="europe-west3")
+@https_fn.on_call(region="europe-west3")
 def delete_dream(req: https_fn.CallableRequest):
-
-    # Get the data from the request
     data = req.data or {}
     dream_id = data.get("dream_id", "")
 
     if not dream_id or not dream_id.strip():
         return {"error": "dream_id parameter is required."}
 
-    # Delete the dream from the sql
     delete_dream_from_sql(dream_id)
+    return {"success": True}
+
 
 
 @https_fn.on_request(region="europe-west3")
@@ -211,7 +206,7 @@ def get_dream_count_http(req: https_fn.Request):
     
 
 
-@https_fn.on_request(region="europe-west3")
+@https_fn.on_call(region="europe-west3")
 def get_dream_count(req: https_fn.CallableRequest):
     """
     internal endpoint: returns {"count": number}
@@ -234,58 +229,42 @@ def get_dream_count(req: https_fn.CallableRequest):
         return {"error": f"Failed to retrieve dream count: {e}"}
 
 
-@https_fn.on_request(region="europe-west3")
+@https_fn.on_request(region="europe-west3", memory=1024)
 def search_http(req: https_fn.Request):
+    search_params = SearchParams.wrappa(req.args)
 
-    # The mode we are to use
-    search_mode = req.args.get("mode", "indexed")
-
-    # If not in SEARCH_MODES
+    search_mode = search_params.mode
     if search_mode not in SEARCH_MODES:
         return https_fn.Response("wrong search mode arg")
 
-    # Run the search function for the mode
     search_fn = SEARCH_MODES[search_mode]
 
-    # Get the search params
-    search_params = SearchParams(
-        query=req.args.get("query", ""),
-        top_k=int(req.args.get("top_k", 20)),
-        batch_size=int(req.args.get("batch_size", 1000)),
-        k1=float(req.args.get("k1", 1.5)),
-        b=float(req.args.get("b", 0.75)),
-        drop_stopwords=req.args.get("drop_stopwords", "true").lower() == "true",
-    )
+    start_time = time()
+    res_dict = search_fn(search_params)
+    run_time = time() - start_time
+    res_dict["runtime_seconds"] = run_time
 
-    # Pass in the query and other params
-    return search_fn(search_params)
+    return res_dict
 
 
-@https_fn.on_request(region="europe-west3")
+
+@https_fn.on_call(region="europe-west3", memory=1024)
 def search(req: https_fn.CallableRequest):
 
-    # The mode we are to use
-    search_mode = req.args.get("mode", "indexed")
+    search_params = SearchParams.wrappa(req.args)
 
-    # If not in SEARCH_MODES
+    search_mode = search_params.mode
     if search_mode not in SEARCH_MODES:
         return {"error": f"Invalid search mode. Must be one of: indexed, full_scan."}
 
-    # Run the search function for the mode
+    start_time = time()
     search_fn = SEARCH_MODES[search_mode]
+    
+    res_dict = search_fn(search_params)
+    run_time = time() - start_time
+    res_dict["runtime_seconds"] = run_time
 
-    # Get the search params
-    search_params = SearchParams(
-        query=req.args.get("query", ""),
-        top_k=int(req.args.get("top_k", 20)),
-        batch_size=int(req.args.get("batch_size", 1000)),
-        k1=float(req.args.get("k1", 1.5)),
-        b=float(req.args.get("b", 0.75)),
-        drop_stopwords=req.args.get("drop_stopwords", "true").lower() == "true",
-    )
-
-    # Pass in the query and other params
-    return search_fn(search_params)
+    return res_dict
 
 
 @https_fn.on_call(region="europe-west3")

@@ -3,7 +3,10 @@ import numpy as np
 import google.genai as genai
 from google.genai import types
 
-from .dream import Dream
+try:
+    from .dream import Dream
+except ImportError:
+    from dream import Dream
 
 
 gemini_cl = None

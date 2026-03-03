@@ -5,8 +5,12 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Sequence, Tuple
 
-from .db_utils import db_cursor, db_connection
-
+try:
+    from .db_utils import db_cursor, db_connection
+    from .llm import embed_txt
+except ImportError:
+    from db_utils import db_cursor, db_connection
+    from llm import embed_txt
 
 # ---------------------------------------------------------------------
 # Constants
@@ -39,6 +43,7 @@ class SearchParams:
         vec_k: int = 50,
         alpha: float = 0.5,
         query_vec_str: str | None = None,
+        mode: str=None,
     ):
         self.query = query
         self.table = table
@@ -54,6 +59,8 @@ class SearchParams:
         self.alpha = alpha
         self.query_vec_str = query_vec_str
 
+        self.mode = mode
+
     @classmethod
     def wrappa(cls, m: dict) -> "SearchParams":
         return cls(
@@ -66,8 +73,9 @@ class SearchParams:
             bm25_batch_size = int(m.get("bm25_batch_size", 1000)),
             lex_k = int(m.get("lex_k", 50)),
             vec_k = int(m.get("vec_k", 50)),
-            alpha = float(m.get("alpha", 0.5)),
-            query_vec_str = m.get("query_vec_str")
+            alpha = float(m.get("alpha", 0.8)),
+            query_vec_str = m.get("query_vec_str", None),
+            mode = str(m.get("mode", "indexed"))
 
         )
 
@@ -151,6 +159,15 @@ def _bm25_term_score(
 
     return idf * (tf * (k1 + 1.0)) / denom
 
+def vec2pgvec(vec: list[float]) -> str:
+    return str(vec)
+
+def validateVectuh(p: SearchParams) -> SearchParams:
+    if p.query_vec_str:
+        return p
+    p.query_vec_str = vec2pgvec(embed_txt(p.query))
+    return p
+
 
 @dataclass(frozen=True)
 class SearchHit:
@@ -193,7 +210,7 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
     Parameters k1 and b are accepted for interface symmetry with the full-scan
     variant but are not used directly here (ranking is delegated to ts_rank).
     """
-    # del k1, b  # Parameters kept for symmetry but not used in this path.
+
     query = search_params.query
     table = search_params.table
     top_k = search_params.top_k
@@ -216,7 +233,7 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
             f"""
             SELECT 
                 dream_id,
-                text,
+                content,
                 ts_rank(text_tokens, to_tsquery('english', %s)) AS score
             FROM {table}
             WHERE text_tokens @@ to_tsquery('english', %s)
@@ -283,7 +300,7 @@ def bm25_search_full_scan(search_params: SearchParams) -> Dict[str, Any]:
     query_terms = list(query_term_frequencies.keys())
     query_terms_set = set(query_terms)
 
-    sql = f"SELECT dream_id, text FROM {table};"
+    sql = f"SELECT dream_id, content FROM {table};"
 
     # ------------------------------------------------------------------
     # PASS 1: compute df for query terms and average document length
@@ -376,23 +393,32 @@ def bm25_search_full_scan(search_params: SearchParams) -> Dict[str, Any]:
 # Vector search (pgvector)
 # ---------------------------------------------------------------------
 
-def vector_search(search_params: SearchParams) -> List[Dict[str, Any]]:
+def vector_search(search_params: SearchParams) -> Dict[str, List[Dict[str, Any] | Any]]:
     """
     Vector similarity search using pgvector.
 
     Returns a list of small dicts, ready to be merged into a hybrid search
     representation.
     """
-
+    search_params = validateVectuh(search_params)
+    query = search_params.query
     query_vec_str = search_params.query_vec_str
     top_k = search_params.top_k
     table = search_params.table
 
-    with db_connection() as conn:
-        with conn.cursor() as cur:
+    res = {
+        "query": query,
+        "method": "vector",
+        "top_k": top_k,
+        "results": [],
+        "error": None
+    }
+
+    try:
+        with db_cursor() as cur:
             sql = f"""
             SELECT dream_id,
-                text,
+                content,
                 1 - (embedding <=> %s) AS similarity
             FROM {table}
             WHERE embedding IS NOT NULL
@@ -414,7 +440,14 @@ def vector_search(search_params: SearchParams) -> List[Dict[str, Any]]:
                     }
                 )
 
-    return results
+            res["results"] = results
+
+    except Exception as e:
+        res["error"] = e
+
+    
+
+    return res
 
 
 
@@ -436,108 +469,112 @@ def hybrid_search(search_params: SearchParams) -> Dict[str, Any]:
 
     where `normalised_lex_score` and `similarity_01` are both in [0, 1].
     """
-
-    query = search_params.query
-    table = search_params.table
-    top_k = search_params.top_k
-    lex_k = 50
-    vec_k = 50
-    alpha = 0.5
-
-    # Lexical search
-    lexical_result = bm25_search_indexed(
-        query=query,
-        table=table,
-        top_k=lex_k,
-    )
-    lexical_hits = lexical_result.get("results", []) or []
-
-    # Vector search
-    query_vector = embed_fn(query)
-    query_vector_str = encode_vector_fn(query_vector)
-
-    vector_hits = vector_search(
-        conn=conn,
-        query_vec_str=query_vector_str,
-        top_k=vec_k,
-        table=table,
-    )
-
-    # ------------------------------------------------------------------
-    # Prepare lexical scores
-    # ------------------------------------------------------------------
-    lexical_raw_scores: Dict[str, float] = {}
-    lexical_snippets: Dict[str, str] = {}
-
-    max_lex_score = max(
-        (float(hit.get("score", 0.0)) for hit in lexical_hits),
-        default=1.0,
-    ) or 1.0
-
-    for hit in lexical_hits:
-        dream_id = hit["dream_id"]
-        raw_score = float(hit.get("score", 0.0))
-        snippet = hit.get("snippet", "")
-
-        lexical_raw_scores[dream_id] = raw_score
-        lexical_snippets[dream_id] = snippet
-
-    lexical_normalised_scores: Dict[str, float] = {
-        dream_id: (raw / max_lex_score) * alpha
-        for dream_id, raw in lexical_raw_scores.items()
-    }
-
-    # ------------------------------------------------------------------
-    # Prepare vector scores
-    # ------------------------------------------------------------------
-    vector_similarities: Dict[str, float] = {}
-    vector_snippets: Dict[str, str] = {}
-
-    for hit in vector_hits:
-        dream_id = hit["dream_id"]
-        similarity = float(hit.get("similarity", 0.0))
-        snippet = hit.get("snippet", "")
-
-        # Clamp similarity into [0, 1] before blending
-        similarity_01 = max(0.0, min(1.0, similarity))
-
-        vector_similarities[dream_id] = similarity_01
-        vector_snippets[dream_id] = snippet
-
-    # ------------------------------------------------------------------
-    # Blend scores into a final result set
-    # ------------------------------------------------------------------
-    merged_keys = set(lexical_normalised_scores.keys()) | set(vector_similarities.keys())
-
-    results: List[Dict[str, Any]] = []
-
-    for dream_id in merged_keys:
-        lex_score = lexical_normalised_scores.get(dream_id, 0.0)
-        sim_01 = vector_similarities.get(dream_id, 0.0)
-
-        total_score = lex_score + (1.0 - alpha) * sim_01
-
-        # Prefer lexical snippet if present, otherwise fall back to vector snippet
-        snippet = lexical_snippets.get(dream_id) or vector_snippets.get(dream_id, "")
-
-        result_entry: Dict[str, Any] = {
-            "dream_id": dream_id,
-            "score": total_score,
-            "snippet": snippet,
-            "lex_score": lexical_raw_scores.get(dream_id, 0.0),
-            "semantic_similarity": sim_01 if dream_id in vector_similarities else None,
-        }
-
-        results.append(result_entry)
-
-    results.sort(key=lambda item: item["score"], reverse=True)
-    results = results[:top_k]
-
-    return {
-        "query": query,
+    final_results = {
         "method": "hybrid",
-        "results": results,
+        "results": [],
+        "error": None
     }
+    
+    try:
+        search_params = validateVectuh(search_params)
+        query = search_params.query
+        table = search_params.table
+        top_k = search_params.top_k
+        lex_k = search_params.lex_k
+        vec_k = search_params.vec_k
+        alpha = search_params.alpha
+
+        final_results["query"] = query
+        final_results["alpha"] = alpha
+
+        # Lexical search
+        lexical_params = SearchParams(
+            query=query,
+            table=table,
+            top_k=lex_k,
+            drop_stopwords=search_params.drop_stopwords,
+        )
+        lexical_result = bm25_search_indexed(lexical_params)
+        lexical_hits = lexical_result.get("results", []) or []
+
+        # Vector search
+        vector_params = SearchParams(
+            query=query,
+            table=table,
+            top_k=vec_k,
+            query_vec_str=search_params.query_vec_str
+        )
+        vector_hits = vector_search(vector_params)["results"]
+
+
+        # normalize lex scores
+        lexical_raw_scores: Dict[str, float] = {}
+        lexical_snippets: Dict[str, str] = {}
+
+        max_lex_score = max(
+            (float(hit.get("score", 0.0)) for hit in lexical_hits),
+            default=1.0,
+        ) or 1.0
+
+        lex_norm: Dict[str,float] = {}
+        for hit in lexical_hits:
+            dream_id = hit["dream_id"]
+            raw_score = float(hit.get("score", 0.0))
+            snippet = hit.get("snippet", "")
+
+            lexical_raw_scores[dream_id] = raw_score
+            lexical_snippets[dream_id] = snippet
+            lex_norm[dream_id] = raw_score / max_lex_score
+
+        
+
+        # vecscores
+        vector_similarities: Dict[str, float] = {}
+        vector_snippets: Dict[str, str] = {}
+
+        for hit in vector_hits:
+            dream_id = hit["dream_id"]
+            similarity = float(hit.get("similarity", 0.0))
+            snippet = hit.get("snippet", "")
+
+            similarity_01 = max(0.0, min(1.0, similarity))
+
+            vector_similarities[dream_id] = similarity_01
+            vector_snippets[dream_id] = snippet
+
+        # ------------------------------------------------------------------
+        # Blend scores into a final result set
+        # ------------------------------------------------------------------
+        merged_keys = set(lex_norm.keys()) | set(vector_similarities.keys())
+
+        results: List[Dict[str, Any]] = []
+
+        for dream_id in merged_keys:
+            lex_01 = lex_norm.get(dream_id, 0.0)
+            sim_01 = vector_similarities.get(dream_id, 0.0)
+
+            total_score = alpha * lex_01 + (1.0 - alpha) * sim_01
+
+            # Prefer lexical snippet if present, otherwise fall back to vector snippet
+            snippet = lexical_snippets.get(dream_id) or vector_snippets.get(dream_id, "")
+
+            results.append({
+                "dream_id": dream_id,
+                "hybrid_score": total_score,
+                "snippet": snippet,
+                "lex_score": lexical_raw_scores.get(dream_id, 0.0),
+                "semantic_similarity": sim_01,
+            })
+
+            
+
+        results.sort(key=lambda item: item["hybrid_score"], reverse=True)
+        final_results["results"] = results[:top_k]
+    
+    except Exception as e:
+        final_results["error"] = e
+
+    return final_results
 
 
 
@@ -547,3 +584,8 @@ SEARCH_MODES = {
     "vector": vector_search,
     "hybrid": hybrid_search,
 }
+
+
+if __name__ == "__main__":
+    p = SearchParams(query="test")
+    print(bm25_search_indexed(p))
