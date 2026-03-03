@@ -1,9 +1,11 @@
 import datetime
 import uuid
 import json
+import os
+
 
 from firebase_functions import https_fn, scheduler_fn, logger
-
+from google import genai
 from datetime import datetime, timezone
 from time import time
 
@@ -109,7 +111,7 @@ def get_newest_dreams_http(req: https_fn.Request):
 
 
 
-@scheduler_fn.on_schedule(schedule="every 3 minutes", region="europe-west3", timeout_sec=30, memory=1024)
+@scheduler_fn.on_schedule(schedule="every 10 minutes", region="europe-west3", timeout_sec=30, memory=1024)
 def get_newest_dreams(event):
     earliest = FirebaseDB.get_doc_earliest()
     dreams, new_earliest = fetch_old_dreams(start_before=earliest)
@@ -215,13 +217,13 @@ def get_dream_count(req: https_fn.CallableRequest):
     internal endpoint: returns {"count": number}
     """
     try:
-        count, lut = FirebaseDB.get_doc_db_count_cache()
+        count, lut = FirebaseDB.get_doc_db_count_cache() # try read from fs "cache"
 
         deltaT = datetime.now().timestamp() - lut
         if (deltaT) < 60:
             return {"count": count}
 
-        with db_cursor() as cur:
+        with db_cursor() as cur: # update fs if outdated
             cur.execute("SELECT COUNT(*) FROM dreamscape;")
             count = cur.fetchone()[0]
 
@@ -333,3 +335,199 @@ def list_dreams(req: https_fn.CallableRequest):
             cur.close()
     except Exception as e:
         return {"error": f"Failed to list dreams: {e}"}
+
+@https_fn.on_call(
+    region="europe-west3",
+    secrets=[
+        "GEMINI_API_KEY",
+        "INSTANCE_CONNECTION_NAME",
+        "DB_USER",
+        "DB_PASS",
+        "DB_NAME",
+    ],
+    memory=512,
+    timeout_sec=60,
+)
+def analyse_dream(req: https_fn.CallableRequest):
+    """
+    Callable:
+      { "id": "<dream_id>" }
+
+    Returns:
+      { id, analysis, cached } OR { error }
+    """
+
+    data = req.data or {}
+    dream_id = str(data.get("id") or data.get("dream_id") or "").strip()
+    print(f"analyse_dream received id={dream_id}")
+    if not dream_id:
+        return {"error": "Dream id is required."}
+
+    try:
+        api_key = os.environ.get("GEMINI_API_KEY")
+        if not api_key:
+            return {"error": "Gemini API key not configured."}
+
+        client = genai.Client(api_key=api_key)
+
+        with db_cursor() as cur:
+            # Updated for new schema
+            cur.execute(
+                """
+                SELECT dream_id, title, body, metadata
+                FROM dreamscape
+                WHERE dream_id = %s
+                """,
+                (dream_id,),
+            )
+            row = cur.fetchone()
+
+            if not row:
+                return {"error": f"Dream not found for id={dream_id}"}
+
+            dream_id, title, body, metadata = row
+
+            title = title or ""
+            body = body or ""
+            metadata = metadata or {}
+
+            # Check cached analysis inside metadata JSONB
+            cached_analysis = metadata.get("analysis")
+            if cached_analysis and str(cached_analysis).strip():
+                return {
+                    "id": dream_id,
+                    "analysis": cached_analysis,
+                    "cached": True,
+                }
+
+            # Use content field logic
+            dream_text = f"Title: {title}\n\nBody: {body}"
+
+            prompt = f"""
+You are a supportive psychology-informed assistant.
+
+Analyze the dream below and provide:
+1) Key themes and symbols
+2) Possible emotions or stressors (non-diagnostic)
+3) Three reflective questions
+4) Gentle grounding advice
+5) Two-line summary
+
+Rules:
+- No medical diagnosis
+- Avoid certainty
+- Be empathetic
+
+Dream:
+{dream_text}
+""".strip()
+
+            response = client.models.generate_content(
+                model="gemini-2.0-flash",
+                contents=prompt,
+            )
+
+            analysis = (response.text or "").strip()
+            if not analysis:
+                analysis = "Unable to generate analysis."
+
+            # Store analysis inside metadata JSONB
+            metadata["analysis"] = analysis
+
+            cur.execute(
+                """
+                UPDATE dreamscape
+                SET metadata = %s
+                WHERE dream_id = %s
+                """,
+                (json.dumps(metadata), dream_id),
+            )
+
+        return {
+            "id": dream_id,
+            "analysis": analysis,
+            "cached": False,
+        }
+
+    except Exception as e:
+        return {"error": f"Analysis failed: {str(e)}"}
+
+
+@https_fn.on_call(region="europe-west3")
+def find_related_dreams(req: https_fn.CallableRequest):
+    data = req.data or {}
+    dream_id = str(data.get("dream_id", "")).strip()
+    top_k = int(data.get("top_k", 8))
+
+    if not dream_id:
+        return {"error": "dream_id is required."}
+    if top_k < 1 or top_k > 50:
+        return {"error": "top_k must be between 1 and 50."}
+
+    try:
+        with db_cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    d.dream_id::text,
+                    1 - (d.embedding <=> root.embedding) AS similarity,
+                    LEFT(d.content, 200) AS snippet
+                FROM dreamscape d
+                CROSS JOIN (
+                    SELECT embedding FROM dreamscape
+                    WHERE dream_id = %s AND embedding IS NOT NULL
+                ) AS root
+                WHERE d.dream_id != %s AND d.embedding IS NOT NULL
+                ORDER BY d.embedding <=> root.embedding
+                LIMIT %s;
+                """,
+                (dream_id, dream_id, top_k),
+            )
+            rows = cur.fetchall()
+
+        results = [
+            {
+                "dream_id": str(row[0]),
+                "similarity": float(row[1]),
+                "snippet": (row[2] or "") + ("…" if len(row[2] or "") >= 200 else ""),
+            }
+            for row in rows
+        ]
+        return {"dream_id": dream_id, "results": results}
+
+    except Exception as e:
+        return {"error": f"find_related_dreams failed: {e}"}
+
+@https_fn.on_call(region="europe-west3")
+def get_dream(req: https_fn.CallableRequest):
+    data = req.data or {}
+    dream_id = str(data.get("dream_id", "")).strip()
+
+    if not dream_id:
+        return {"error": "dream_id is required."}
+
+    try:
+        conn = get_connection()
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                """
+                SELECT id, text
+                FROM dreams
+                WHERE id::text = %s
+                """,
+                (dream_id,),
+            )
+            row = cur.fetchone()
+
+            if row is None:
+                return {"error": "Dream not found."}
+
+            return {
+                "dream_id": str(row[0]),
+                "text": row[1] or "",
+            }
+        finally:
+            cur.close()
+    except Exception as e:
+        return {"error": f"Failed to get dream: {e}"}

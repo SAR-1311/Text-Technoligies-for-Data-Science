@@ -4,13 +4,17 @@ import 'package:cloud_functions/cloud_functions.dart';
 import '../models/search_result.dart';
 
 class DreamService {
-  static final FirebaseFunctions _functions =
-      FirebaseFunctions.instanceFor(region: 'europe-west3');
+  static final FirebaseFunctions _functions = FirebaseFunctions.instanceFor(
+    region: 'europe-west3',
+  );
 
   static const String _searchApi =
       'https://dream-search-api-389379837717.europe-west3.run.app/search';
 
-  static Future<List<SearchResult>> search(String query, {int topK = 20}) async {
+  static Future<List<SearchResult>> search(
+    String query, {
+    int topK = 20,
+  }) async {
     final res = await http.post(
       Uri.parse(_searchApi),
       headers: {'Content-Type': 'application/json'},
@@ -39,7 +43,10 @@ class DreamService {
     return Map<String, dynamic>.from(result.data);
   }
 
-  static Future<Map<String, dynamic>> updateDream(String dreamId, String text) async {
+  static Future<Map<String, dynamic>> updateDream(
+    String dreamId,
+    String text,
+  ) async {
     final callable = _functions.httpsCallable('update_dream');
     final result = await callable.call({'dream_id': dreamId, 'text': text});
     return Map<String, dynamic>.from(result.data);
@@ -52,20 +59,36 @@ class DreamService {
   }
 
   static Future<Map<String, dynamic>> getDream(String dreamId) async {
-    final callable = _functions.httpsCallable('get_dream');
-    final result = await callable.call({'dream_id': dreamId});
-    return Map<String, dynamic>.from(result.data);
+    try {
+      final callable = _functions.httpsCallable('get_dream');
+      final result = await callable.call({'dream_id': dreamId});
+      return Map<String, dynamic>.from(result.data);
+    } catch (e) {
+      throw Exception('get_dream failed for id=$dreamId: $e');
+    }
   }
 
-  static Future<Map<String, dynamic>> listDreams({int limit = 20, int offset = 0}) async {
+  static Future<Map<String, dynamic>> listDreams({
+    int limit = 20,
+    int offset = 0,
+  }) async {
     final callable = _functions.httpsCallable('list_dreams');
     final result = await callable.call({'limit': limit, 'offset': offset});
     return Map<String, dynamic>.from(result.data);
   }
 
   static Future<Map<String, dynamic>> analyseDream(String dreamId) async {
-    final callable = _functions.httpsCallable('analyse_dream');
-    final result = await callable.call({'id': dreamId});
+    final id = dreamId.trim();
+    if (id.isEmpty) {
+      throw Exception("Dream id is empty.");
+    }
+
+    final callable = FirebaseFunctions.instanceFor(
+      region: 'europe-west3', // MUST match backend
+    ).httpsCallable('analyse_dream');
+
+    final result = await callable.call({'id': id}); // IMPORTANT
+
     return Map<String, dynamic>.from(result.data);
   }
 
@@ -81,4 +104,3 @@ class DreamService {
     return Map<String, dynamic>.from(result.data);
   }
 }
-
