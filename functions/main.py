@@ -507,12 +507,10 @@ def get_dream(req: https_fn.CallableRequest):
         return {"error": "dream_id is required."}
 
     try:
-        conn = get_connection()
-        cur = conn.cursor()
-        try:
+        with db_cursor() as cur:
             cur.execute(
                 """
-                SELECT id, text
+                SELECT id, title, text
                 FROM dreams
                 WHERE id::text = %s
                 """,
@@ -520,14 +518,14 @@ def get_dream(req: https_fn.CallableRequest):
             )
             row = cur.fetchone()
 
-            if row is None:
-                return {"error": "Dream not found."}
+        if row is None:
+            return {"error": f"Dream not found for id={dream_id}"}
 
-            return {
-                "dream_id": str(row[0]),
-                "text": row[1] or "",
-            }
-        finally:
-            cur.close()
+        return {
+            "dream_id": str(row[0]),
+            "title": row[1] or "",
+            "text": row[2] or "",
+        }
     except Exception as e:
         return {"error": f"Failed to get dream: {e}"}
+
