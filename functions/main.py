@@ -205,39 +205,36 @@ def delete_dream(req: https_fn.CallableRequest):
 
 @https_fn.on_request(region="europe-west3")
 def get_dream_count_http(req: https_fn.Request):
+    """
+    HTTP endpoint returns run time information
+    """
+    p = ""
+    try:
+        t0 = time()
+        count, lut = FirebaseDB.get_doc_db_count_cache() # load cached count and timestamp
+        p += f"cache get success {count}, {lut} @ {time()-t0}s | "
+    except Exception as e:
+        p += f"err getting cache {e} | "
 
-        p = ""
+    deltaT = datetime.now().timestamp() - lut
+    if (deltaT) < 60: # check if its within 1 min
+        return https_fn.Response(f"{p} count: {count}, no update: {deltaT}s")
 
-        try:
-            t0 = time()
-            count, lut = FirebaseDB.get_doc_db_count_cache()
-            p += f"cache get success {count}, {lut} @ {time() - t0}s | "
-        except Exception as e:
-            p += f"err getting cache {e} | "
-
-        delta = datetime.now().timestamp() - lut
-
-        # Return cached value if fresh
-        if delta < 60:
-            return https_fn.Response(f"{p} count: {count}, no update: {delta}s")
-
-        # Fetch fresh count
-        try:
-            t0 = time()
-            with db_cursor() as cur:
-                cur.execute("SELECT COUNT(*) FROM dreamscape;")
-                count = cur.fetchone()[0]
-            p += f"success reading db {count} @ {time() - t0}s | "
-        except Exception as e:
-            p += f"err reading db {e} | "
-
-        # Write to cache
-        try:
-            FirebaseDB.set_doc_db_count_cache(count, datetime.now().timestamp())
-            return https_fn.Response(f"{p} fs update success | count: {count}, update, {delta}s")
-        except Exception as e:
-            return https_fn.Response(f"{p} | {e} | fs bad update.")
-
+    try: # update val if more than 1min
+        t0 = time()
+        with db_cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM dreamscape;")
+            count = cur.fetchone()[0]
+        p += f"success reading db {count} @ {time()-t0}s | "
+    except Exception as e:
+        p += f"err reading db {e} | "
+    
+    try: # write to cache
+        FirebaseDB.set_doc_db_count_cache(count, datetime.now().timestamp())
+        return https_fn.Response(f"{p} fs update success | count: {count}, update, {deltaT}s")
+    except Exception as e:
+        return https_fn.Response(f"{p} | {e} | fs bad update.")
+    
 
 # ---------------------------------------------------------------------
 # Dream count endpoints
@@ -245,18 +242,17 @@ def get_dream_count_http(req: https_fn.Request):
 
 @https_fn.on_call(region="europe-west3")
 def get_dream_count(req: https_fn.CallableRequest):
-
+    """
+    internal endpoint: returns {"count": number}
+    """
     try:
-        # Check the firestore cache first
-        count, lut = FirebaseDB.get_doc_db_count_cache()
-        delta = datetime.now().timestamp() - lut
+        count, lut = FirebaseDB.get_doc_db_count_cache() # try read from fs "cache"
 
-        # Return cached value if fresh enough
-        if delta < 60:
+        deltaT = datetime.now().timestamp() - lut
+        if (deltaT) < 60:
             return {"count": count}
 
-        # Fetch a fresh count from the database
-        with db_cursor() as cur:
+        with db_cursor() as cur: # update fs if outdated
             cur.execute("SELECT COUNT(*) FROM dreamscape;")
             count = cur.fetchone()[0]
 
@@ -267,7 +263,6 @@ def get_dream_count(req: https_fn.CallableRequest):
 
     except Exception as e:
         return {"error": f"Failed to retrieve dream count: {e}"}
-
 
 
 @https_fn.on_call(region="europe-west3")
