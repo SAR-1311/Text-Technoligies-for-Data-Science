@@ -5,6 +5,7 @@ import '../services/dream_service.dart';
 import '../models/search_result.dart';
 import '../theme/colors.dart';
 import '../widgets/liquid_glass_container.dart';
+import '../pages/dream_graph_page.dart';
 
 class DreamscapeSearch extends StatefulWidget {
   const DreamscapeSearch({super.key});
@@ -659,10 +660,59 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                 ),
               ),
               const SizedBox(width: 12),
+              _buildGraphButton(result),
+              const SizedBox(width: 8),
               _buildAnalyseButton(result),
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildGraphButton(SearchResult result) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => DreamGraphPage(
+              dreamId: result.dreamId,
+              initialSnippet: result.snippet,
+              searchQuery: _lastQuery,
+            ),
+          ),
+        ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: DreamscapeColors.dustyGrape.withValues(alpha: 0.15),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: DreamscapeColors.dustyGrape.withValues(alpha: 0.4),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.hub_outlined,
+                size: 15,
+                color: DreamscapeColors.amethystSmoke,
+              ),
+              const SizedBox(width: 7),
+              Text(
+                'Explore',
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: DreamscapeColors.amethystSmoke,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

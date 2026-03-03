@@ -473,6 +473,7 @@ def find_related_dreams(req: https_fn.CallableRequest):
     except Exception as e:
         return {"error": f"find_related_dreams failed: {e}"}
 
+
 @https_fn.on_call(region="europe-west3")
 def get_dream(req: https_fn.CallableRequest):
     data = req.data or {}
