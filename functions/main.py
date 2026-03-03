@@ -3,8 +3,10 @@ import uuid
 
 from firebase_functions import https_fn, scheduler_fn
 from datetime import datetime, timezone
+import google.genai as genai
 from time import time
 import os
+import json
 
 from core.dream import Dream
 from core.llm import analyse_dream_text, embed_dreams, embed_txt
