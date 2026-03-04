@@ -1,8 +1,7 @@
 import 'package:Dreamscape/theme/colors.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:google_fonts/google_fonts.dart';
-
 import 'firebase_options.dart';
 import 'pages/dreamscape_search.dart';
 import 'pages/dreams_management.dart';
@@ -28,8 +27,9 @@ class MyApp extends StatelessWidget {
           primary: DreamscapeColors.pinkOrchid,
           secondary: DreamscapeColors.lilac,
           surface: DreamscapeColors.surfaceDark,
-          background: DreamscapeColors.background,
-          secondaryContainer: DreamscapeColors.surfaceMedium,
+
+          secondaryContainer:
+              DreamscapeColors.surfaceMedium, // fixes nav indicator
           onPrimary: DreamscapeColors.background,
           onSecondary: DreamscapeColors.background,
           onSurface: DreamscapeColors.textPrimary,
@@ -38,12 +38,12 @@ class MyApp extends StatelessWidget {
         textTheme: GoogleFonts.interTextTheme(),
         iconButtonTheme: IconButtonThemeData(
           style: ButtonStyle(
-            overlayColor: MaterialStateProperty.resolveWith((states) {
-              if (states.contains(MaterialState.hovered)) {
-                return DreamscapeColors.pinkOrchid.withValues(alpha: 0.14);
+            overlayColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.hovered)) {
+                return DreamscapeColors.lilac.withValues(alpha: 0.22);
               }
-              if (states.contains(MaterialState.pressed)) {
-                return DreamscapeColors.pinkOrchid.withValues(alpha: 0.22);
+              if (states.contains(WidgetState.pressed)) {
+                return DreamscapeColors.lilac.withValues(alpha: 0.30);
               }
               return null;
             }),
@@ -51,12 +51,25 @@ class MyApp extends StatelessWidget {
         ),
         textButtonTheme: TextButtonThemeData(
           style: ButtonStyle(
-            overlayColor: MaterialStateProperty.resolveWith((states) {
-              if (states.contains(MaterialState.hovered)) {
-                return DreamscapeColors.lilac.withValues(alpha: 0.14);
+            overlayColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.hovered)) {
+                return DreamscapeColors.pinkOrchid.withValues(alpha: 0.16);
               }
-              if (states.contains(MaterialState.pressed)) {
-                return DreamscapeColors.lilac.withValues(alpha: 0.2);
+              if (states.contains(WidgetState.pressed)) {
+                return DreamscapeColors.pinkOrchid.withValues(alpha: 0.24);
+              }
+              return null;
+            }),
+          ),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: ButtonStyle(
+            overlayColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.hovered)) {
+                return Colors.white.withValues(alpha: 0.16);
+              }
+              if (states.contains(WidgetState.pressed)) {
+                return Colors.white.withValues(alpha: 0.24);
               }
               return null;
             }),
@@ -86,7 +99,7 @@ class _DreamscapeHomeState extends State<DreamscapeHome> {
       body: _pages[_selectedIndex],
       bottomNavigationBar: NavigationBar(
         backgroundColor: DreamscapeColors.glassLight,
-        indicatorColor: Colors.transparent,
+        indicatorColor: Colors.transparent, // removes the background
         selectedIndex: _selectedIndex,
         onDestinationSelected: (index) {
           setState(() {

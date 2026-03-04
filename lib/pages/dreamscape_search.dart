@@ -216,7 +216,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                         Text(
                           'Search mode',
                           style: GoogleFonts.inter(
-                            color: DreamscapeColors.textPrimary,
+                            color: DreamscapeColors.amethystSmoke,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -231,19 +231,39 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                           items: const [
                             DropdownMenuItem(
                               value: 'indexed',
-                              child: Text('Indexed (default)'),
+                              child: Text(
+                                'Indexed (default)',
+                                style: TextStyle(
+                                    color: DreamscapeColors.textPrimary
+                                ),
+                              ),
                             ),
                             DropdownMenuItem(
                               value: 'full_scan',
-                              child: Text('Full scan BM25'),
+                              child: Text(
+                                'Full scan BM25',
+                                style: TextStyle(
+                                    color: DreamscapeColors.textPrimary
+                                ),
+                              ),
                             ),
                             DropdownMenuItem(
                               value: 'vector',
-                              child: Text('Vector similarity'),
+                              child: Text(
+                                'Vector similarity',
+                                style: TextStyle(
+                                    color: DreamscapeColors.textPrimary
+                                ),
+                              ),
                             ),
                             DropdownMenuItem(
                               value: 'hybrid',
-                              child: Text('Hybrid (lexical + vector)'),
+                              child: Text(
+                                'Hybrid (lexical + vector)',
+                                style: TextStyle(
+                                    color: DreamscapeColors.textPrimary
+                                ),
+                              ),
                             ),
                           ],
                           onChanged: (value) {
@@ -303,18 +323,36 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                             border: OutlineInputBorder(),
                             isDense: true,
                           ),
-                          items: const [
+                          items: [
                             DropdownMenuItem(
                               value: 'all',
-                              child: Text('All dreams'),
+                              child: Text(
+                                'All dreams',
+                                style: GoogleFonts.inter(
+                                  color: DreamscapeColors.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
                             DropdownMenuItem(
                               value: 'sfw_only',
-                              child: Text('SFW only'),
+                              child: Text(
+                                'SFW only',
+                                style: GoogleFonts.inter(
+                                  color: DreamscapeColors.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
                             DropdownMenuItem(
                               value: 'nsfw_only',
-                              child: Text('NSFW only'),
+                              child: Text(
+                                'NSFW only',
+                                style: GoogleFonts.inter(
+                                  color: DreamscapeColors.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
                           ],
                           onChanged: (value) {
@@ -579,9 +617,9 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
       ],
       child: Row(
         children: [
-          HoverTapSurface(
+          GestureDetector(
             onTap: _clearSearch,
-            borderRadius: BorderRadius.circular(16),
+            // borderRadius: BorderRadius.circular(16),
             child: _buildLogo(size: 36),
           ),
           const SizedBox(width: 24),
@@ -843,78 +881,79 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
   }
 
   Widget _buildResultItem(SearchResult result) {
-    return LiquidGlassContainer(
-      blur: 16.0,
-      backgroundColor: DreamscapeColors.glassMedium,
-      borderRadius: BorderRadius.circular(24),
-      border: Border.all(color: DreamscapeColors.borderSubtle, width: 1),
-      padding: const EdgeInsets.all(24),
-      boxShadow: [
-        BoxShadow(
-          color: DreamscapeColors.shadowDark,
-          blurRadius: 24,
-          offset: const Offset(0, 8),
-        ),
-        BoxShadow(
-          color: DreamscapeColors.glowPink,
-          blurRadius: 32,
-          spreadRadius: -8,
-          offset: const Offset(0, 4),
-        ),
-      ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: DreamscapeColors.pinkOrchid.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: DreamscapeColors.pinkOrchid.withValues(alpha: 0.3),
-                    width: 1,
+    return GestureDetector(
+      // minWidth: 0.0,
+      // padding: EdgeInsets.zero,
+      onTap: () => _showDreamDetail(result),
+      child: LiquidGlassContainer(
+        blur: 16.0,
+        backgroundColor: DreamscapeColors.glassMedium,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: DreamscapeColors.borderSubtle, width: 1),
+        padding: const EdgeInsets.all(24),
+        boxShadow: [
+          BoxShadow(
+            color: DreamscapeColors.shadowDark,
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+          BoxShadow(
+            color: DreamscapeColors.glowPink,
+            blurRadius: 32,
+            spreadRadius: -8,
+            offset: const Offset(0, 4),
+          ),
+        ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: DreamscapeColors.pinkOrchid.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: DreamscapeColors.pinkOrchid.withValues(alpha: 0.3),
+                      width: 1,
+                    ),
+                  ),
+                  child: Icon(
+                    Icons.nights_stay_rounded,
+                    size: 18,
+                    color: DreamscapeColors.pinkOrchid,
                   ),
                 ),
-                child: Icon(
-                  Icons.nights_stay_rounded,
-                  size: 18,
-                  color: DreamscapeColors.pinkOrchid,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'dreamscape.app',
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        color: DreamscapeColors.textSecondary,
-                        fontWeight: FontWeight.w500,
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'https://dreamscape-f5bcc.web.app/',
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          color: DreamscapeColors.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'dream/${_shortId(result.dreamId)}',
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        color: DreamscapeColors.textTertiary,
-                        fontWeight: FontWeight.w400,
+                      const SizedBox(height: 2),
+                      Text(
+                        'dream/${_shortId(result.dreamId)}',
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          color: DreamscapeColors.textTertiary,
+                          fontWeight: FontWeight.w400,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          HoverTapSurface(
-            onTap: () => _showDreamDetail(result),
-            borderRadius: BorderRadius.circular(12),
-            child: Column(
+              ],
+            ),
+            const SizedBox(height: 16),
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
@@ -940,51 +979,51 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: DreamscapeColors.lilac.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: DreamscapeColors.lilac.withValues(alpha: 0.3),
-                    width: 1,
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
                   ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.star_rounded,
-                      size: 14,
-                      color: DreamscapeColors.lilac,
+                  decoration: BoxDecoration(
+                    color: DreamscapeColors.lilac.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: DreamscapeColors.lilac.withValues(alpha: 0.3),
+                      width: 1,
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${(result.score * 100).toStringAsFixed(0)}%',
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.star_rounded,
+                        size: 14,
                         color: DreamscapeColors.lilac,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 6),
+                      Text(
+                        '${(result.score * 100).toStringAsFixed(0)}%',
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: DreamscapeColors.lilac,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              _buildGraphButton(result),
-              _buildAnalyseButton(result),
-            ],
-          ),
-        ],
+                _buildGraphButton(result),
+                _buildAnalyseButton(result),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

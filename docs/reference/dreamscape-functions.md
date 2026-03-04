@@ -6,9 +6,16 @@ HTTP endpoints use `@https_fn.on_request(region="europe-west3")`.
 ## Callable Functions (Flutter-facing)
 
 ### search
-- **Input**: `{ query, top_k?, mode?, k1?, b?, batch_size?, drop_stopwords? }`
+- **Input**:
+  - Required: `{ query }`
+  - Optional: `{ mode, top_k, drop_stopwords, bm25_k1, bm25_b, bm25_batch_size, alpha, lex_k, vec_k, nsfw_filter, length_min_chars, length_max_chars, length_thresh }`
 - **Modes**: `indexed` (default), `full_scan`, `vector`, `hybrid`
-- **Output**: `{ query, query_tokens?, method, results: [{ dream_id, score, snippet }] }`
+- **NSFW Filter**: `all` (default), `sfw_only`, `nsfw_only`
+- **Length Filters**:
+  - `length_min_chars` default `0`
+  - `length_max_chars` default omitted (`no max`)
+  - Legacy `length_thresh` is still accepted and mapped to `length_min_chars` when `length_min_chars` is absent
+- **Output**: `{ query, method, runtime_seconds, results: [{ dream_id, score, snippet, ...mode_fields }] }`
 - **Error**: `{ error: "..." }`
 
 ### add_dream
@@ -42,6 +49,12 @@ HTTP endpoints use `@https_fn.on_request(region="europe-west3")`.
 - **Output**: `{ dream_id, analysis, disclaimer }`
 - **Secrets**: DB + Gemini
 
+### find_related_dreams
+- **Input**: `{ dream_id, top_k? }`
+- **Output**:
+  - `{ dream_id, root_text, results: [{ dream_id, similarity, text, snippet }] }`
+- **Error**: `{ error: "..." }`
+
 ### get_dream_count
 - **Input**: `{}`
 - **Output**: `{ count }`
@@ -65,7 +78,7 @@ HTTP endpoints use `@https_fn.on_request(region="europe-west3")`.
 ## Scheduled Functions
 
 ### get_newest_dreams
-- **Schedule**: Every 3 minutes
+- **Schedule**: Every 10 minutes
 - **Action**: Same as get_newest_dreams_http but automated
 
 ## Secret Groups
