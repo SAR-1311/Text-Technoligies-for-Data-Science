@@ -213,8 +213,6 @@ def _fetch_rows_in_batches(
 
         for dream_id, text in batch:
             yield str(dream_id), (text or "")
-        for dream_id, text in batch:
-            yield str(dream_id), (text or "")
 
 
 # ---------------------------------------------------------------------
@@ -273,8 +271,6 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
         hits: List[SearchHit] = []
         for dream_id, text, score in cur.fetchall():
             text_value = text or ""
-        for dream_id, text, score in cur.fetchall():
-            text_value = text or ""
 
             hits.append(
                 SearchHit(
@@ -310,9 +306,6 @@ def bm25_search_full_scan(search_params: SearchParams) -> Dict[str, Any]:
     query = search_params.query
     table = search_params.table
     top_k = search_params.top_k
-    batch_size = search_params.bm25_batch_size
-    k1 = search_params.bm25_k1
-    b = search_params.bm25_b
     batch_size = search_params.bm25_batch_size
     k1 = search_params.bm25_k1
     b = search_params.bm25_b
@@ -399,12 +392,10 @@ def bm25_search_full_scan(search_params: SearchParams) -> Dict[str, Any]:
                 continue
 
             text_value = text or ""
-            text_value = text or ""
 
             hit = SearchHit(
                 dream_id=dream_id,
                 score=score,
-                snippet=_build_snippet(text_value),
                 snippet=_build_snippet(text_value),
             )
 
@@ -450,7 +441,6 @@ def vector_search(search_params: SearchParams) -> Dict[str, List[Dict[str, Any] 
     search_params = validateVectuh(search_params)
     query = search_params.query
     query_vec_str = search_params.query_vec_str
-    query_vec_str = search_params.query_vec_str
     top_k = search_params.top_k
     table = search_params.table
     enable_seqscan = search_params.enable_seqscan
@@ -483,8 +473,6 @@ def vector_search(search_params: SearchParams) -> Dict[str, List[Dict[str, Any] 
 
             results: List[Dict[str, Any]] = []
 
-            for dream_id, text, similarity in cur.fetchall():
-                text_value = text or ""
             for dream_id, text, similarity in cur.fetchall():
                 text_value = text or ""
 
@@ -544,8 +532,6 @@ def hybrid_search(search_params: SearchParams) -> Dict[str, Any]:
 
         final_results["query"] = query
         final_results["alpha"] = alpha
-        final_results["query"] = query
-        final_results["alpha"] = alpha
 
         # Lexical search
         lexical_params = SearchParams(
@@ -579,10 +565,6 @@ def hybrid_search(search_params: SearchParams) -> Dict[str, Any]:
             (float(hit.get("score", 0.0)) for hit in lexical_hits),
             default=1.0,
         ) or 1.0
-        max_lex_score = max(
-            (float(hit.get("score", 0.0)) for hit in lexical_hits),
-            default=1.0,
-        ) or 1.0
 
         lex_norm: Dict[str,float] = {}
         for hit in lexical_hits:
@@ -606,24 +588,10 @@ def hybrid_search(search_params: SearchParams) -> Dict[str, Any]:
             snippet = hit.get("snippet", "")
 
             similarity_01 = max(0.0, min(1.0, similarity))
-        for hit in vector_hits:
-            dream_id = hit["dream_id"]
-            similarity = float(hit.get("similarity", 0.0))
-            snippet = hit.get("snippet", "")
-
-            similarity_01 = max(0.0, min(1.0, similarity))
 
             vector_similarities[dream_id] = similarity_01
             vector_snippets[dream_id] = snippet
-            vector_similarities[dream_id] = similarity_01
-            vector_snippets[dream_id] = snippet
 
-        # ------------------------------------------------------------------
-        # Blend scores into a final result set
-        # ------------------------------------------------------------------
-        merged_keys = set(lex_norm.keys()) | set(vector_similarities.keys())
-
-        results: List[Dict[str, Any]] = []
         # ------------------------------------------------------------------
         # Blend scores into a final result set
         # ------------------------------------------------------------------
@@ -634,15 +602,9 @@ def hybrid_search(search_params: SearchParams) -> Dict[str, Any]:
         for dream_id in merged_keys:
             lex_01 = lex_norm.get(dream_id, 0.0)
             sim_01 = vector_similarities.get(dream_id, 0.0)
-        for dream_id in merged_keys:
-            lex_01 = lex_norm.get(dream_id, 0.0)
-            sim_01 = vector_similarities.get(dream_id, 0.0)
 
             total_score = alpha * lex_01 + (1.0 - alpha) * sim_01
-            total_score = alpha * lex_01 + (1.0 - alpha) * sim_01
 
-            # Prefer lexical snippet if present, otherwise fall back to vector snippet
-            snippet = lexical_snippets.get(dream_id) or vector_snippets.get(dream_id, "")
             # Prefer lexical snippet if present, otherwise fall back to vector snippet
             snippet = lexical_snippets.get(dream_id) or vector_snippets.get(dream_id, "")
 
