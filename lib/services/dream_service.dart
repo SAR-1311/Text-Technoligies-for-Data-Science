@@ -1,6 +1,7 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 
+import '../models/dream_search_params.dart';
 import '../models/search_result.dart';
 
 typedef DreamCallableInvoker =
@@ -21,8 +22,10 @@ class DreamService {
     _testCallableInvoker = invoker;
   }
 
-  static Future<Map<String, dynamic>> _callFunction(String functionName,
-      Map<String, dynamic> data,) async {
+  static Future<Map<String, dynamic>> _callFunction(
+    String functionName,
+    Map<String, dynamic> data,
+  ) async {
     if (_testCallableInvoker != null) {
       return _testCallableInvoker!(functionName, data);
     }
@@ -33,21 +36,23 @@ class DreamService {
     return Map<String, dynamic>.from(result.data);
   }
 
-  static Future<List<SearchResult>> search(String query, {
-    int topK = 20,
+  static Future<List<SearchResult>> search(
+    String query, {
+    DreamSearchParams? params,
   }) async {
-    final data = await _callFunction('search', {
+    final effectiveParams = params ?? DreamSearchParams.defaults();
+    final payload = <String, dynamic>{
       'query': query,
-      'top_k': topK,
-      'mode': 'indexed',
-    });
+      ...effectiveParams.toMap(),
+    };
+
+    final data = await _callFunction('search', payload);
 
     if (data['error'] != null) {
       throw Exception(data['error']);
     }
 
     final raw = List<Map<String, dynamic>>.from(data['results'] ?? const []);
-
     return raw.map(SearchResult.fromMap).toList();
   }
 
@@ -59,7 +64,8 @@ class DreamService {
     return _callFunction('update_dream', {'dream_id': dreamId, 'text': text});
   }
 
-  static Future<Map<String, dynamic>> findRelatedDreams(String dreamId, {
+  static Future<Map<String, dynamic>> findRelatedDreams(
+    String dreamId, {
     int topK = 8,
   }) async {
     final callable = _functions.httpsCallable('find_related_dreams');
@@ -93,5 +99,4 @@ class DreamService {
   static Future<Map<String, dynamic>> getDreamCount() {
     return _callFunction('get_dream_count', {});
   }
-
 }
