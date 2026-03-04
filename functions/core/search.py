@@ -109,9 +109,6 @@ def _build_snippet(text: str, max_length: int = _SNIPPET_MAX_LENGTH) -> str:
     """
     Build a short snippet from a longer text.
     """
-    """
-    Build a short snippet from a longer text.
-    """
     if len(text) <= max_length:
         return text
     return text[:max_length] + "…"
@@ -120,12 +117,6 @@ def _build_snippet(text: str, max_length: int = _SNIPPET_MAX_LENGTH) -> str:
 def tokenise(text: str, *, drop_stopwords: bool = True) -> List[str]:
     """
     Lowercase, alphanumeric tokeniser.
-    """
-    Lowercase, alphanumeric tokeniser.
-
-    Keeps only `[a-z0-9]+` tokens and optionally removes a small English
-    stopword set.
-    """
     Keeps only `[a-z0-9]+` tokens and optionally removes a small English
     stopword set.
     """
@@ -144,9 +135,6 @@ def _term_frequencies(tokens: Iterable[str], query_terms_set: set[str]) -> Dict[
     """
     Count term frequencies only for query terms (keeps things fast and memory-light).
     """
-    """
-    Count term frequencies only for query terms (keeps things fast and memory-light).
-    """
     tf: Dict[str, int] = {}
 
     for token in tokens:
@@ -157,9 +145,6 @@ def _term_frequencies(tokens: Iterable[str], query_terms_set: set[str]) -> Dict[
 
 
 def _bm25_idf(n_docs: int, df: int) -> float:
-    """
-    BM25+ style IDF (non-negative): log(1 + (N - df + 0.5) / (df + 0.5)).
-    """
     """
     BM25+ style IDF (non-negative): log(1 + (N - df + 0.5) / (df + 0.5)).
     """
@@ -175,9 +160,6 @@ def _bm25_term_score(
         k1: float,
         b: float,
 ) -> float:
-    """
-    Compute the BM25 contribution of a single term for a single document.
-    """
     """
     Compute the BM25 contribution of a single term for a single document.
     """
@@ -240,16 +222,6 @@ def _fetch_rows_in_batches(
 # ---------------------------------------------------------------------
 
 def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
-    """
-    Index-optimised BM25 search using a PostgreSQL full-text index.
-
-    - Uses text_tokens tsvector index if present.
-    - Ranks candidates using ts_rank.
-    - Returns a small result payload suitable for JSON serialisation.
-
-    Parameters k1 and b are accepted for interface symmetry with the full-scan
-    variant but are not used directly here (ranking is delegated to ts_rank).
-    """
     """
     Index-optimised BM25 search using a PostgreSQL full-text index.
 
@@ -327,13 +299,6 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
 # ---------------------------------------------------------------------
 
 def bm25_search_full_scan(search_params: SearchParams) -> Dict[str, Any]:
-    """
-    Full-table BM25 scan.
-
-    - No indices required.
-    - Two passes: first computes N / avgdl / df(query terms),
-      second computes scores and keeps a top_k heap.
-    """
     """
     Full-table BM25 scan.
 
@@ -474,16 +439,10 @@ def bm25_search_full_scan(search_params: SearchParams) -> Dict[str, Any]:
 # Vector search (pgvector)
 # ---------------------------------------------------------------------
 
-def vector_search(search_params: SearchParams) -> Dict[str, List[Dict[str, Any] | Any]]:
-    """
-    Vector similarity search using pgvector.
-def vector_search(search_params: SearchParams) -> Dict[str, List[Dict[str, Any] | Any]]:
-    """
-    Vector similarity search using pgvector.
 
-    Returns a list of small dicts, ready to be merged into a hybrid search
-    representation.
+def vector_search(search_params: SearchParams) -> Dict[str, List[Dict[str, Any] | Any]]:
     """
+    Vector similarity search using pgvector.
     search_params = validateVectuh(search_params)
     Returns a list of small dicts, ready to be merged into a hybrid search
     representation.
