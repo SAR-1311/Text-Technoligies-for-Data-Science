@@ -31,6 +31,14 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
     return id.length <= 8 ? id : id.substring(0, 8);
   }
 
+  double _relativeScore(SearchResult result) {
+    if (_results.isEmpty) return 0;
+    final topScore = _results.first.score;
+    if (topScore <= 0) return 0;
+    final value = (result.score / topScore) * 100;
+    return value.clamp(0, 100).toDouble();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -649,7 +657,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      '${(result.score * 100).toStringAsFixed(0)}%',
+                      '${_relativeScore(result).toStringAsFixed(0)}%',
                       style: GoogleFonts.inter(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
