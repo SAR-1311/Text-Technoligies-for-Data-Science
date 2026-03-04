@@ -4,6 +4,7 @@ import math
 import re
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Sequence, Tuple
+from time import time
 
 try:
     from .db_utils import db_cursor, db_connection
@@ -44,8 +45,8 @@ class SearchParams:
         alpha: float = 0.5,
         query_vec_str: str | None = None,
         mode: str=None,
-        length_thresh: int=100,
-        enable_seqscan: bool=True
+        length_thresh: int=50,
+        enable_seqscan: bool=True,
     ):
         self.query = query
         self.table = table
@@ -62,6 +63,7 @@ class SearchParams:
         self.alpha = alpha
         self.query_vec_str = query_vec_str
 
+        # extras
         self.mode = mode
         self.enable_seqscan = validate_bool(enable_seqscan)
 
@@ -71,7 +73,7 @@ class SearchParams:
             query = str(m.get("query", "")),
             table = str(m.get("table", "dreamscape")),
             top_k = int(m.get("top_k", 20)),
-            drop_stopwords = str(m.get("drop_stopwords", "true")).lower() == "true",
+            drop_stopwords = validate_bool(m.get("drop_stopwords", True)),
             bm25_k1 = float(m.get("bm25_k1", 1.5)),
             bm25_b = float(m.get("bm25_b", 0.75)),
             bm25_batch_size = int(m.get("bm25_batch_size", 1000)),
@@ -236,6 +238,7 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
     top_k = search_params.top_k
     drop_stopwords = search_params.drop_stopwords
     enable_seqscan = search_params.enable_seqscan
+    length_thresh = search_params.length_thresh
 
 
     query_tokens = tokenise(query, drop_stopwords=drop_stopwords)
@@ -244,6 +247,8 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
             "query": query,
             "query_tokens": [],
             "enable_seqscan": enable_seqscan,
+            "drop_stopwords": drop_stopwords,
+            "length_thresh": length_thresh,
             "method": "indexed_tsvector",
             "results": [],
         }
@@ -256,7 +261,6 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
         cur.execute(
             f"""
             SELECT 
-            SELECT 
                 dream_id,
                 content,
                 ts_rank(text_tokens, to_tsquery('english', %s)) AS score
@@ -265,7 +269,7 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
             ORDER BY score DESC
             LIMIT %s;
             """,
-            (ts_query, ts_query, search_params.length_thresh, top_k),
+            (ts_query, ts_query, length_thresh, top_k),
         )
 
         hits: List[SearchHit] = []
@@ -276,8 +280,7 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
                 SearchHit(
                     dream_id=str(dream_id),
                     score=float(score),
-                    snippet=_build_snippet(text_value),
-                    snippet=_build_snippet(text_value),
+                    snippet=_build_snippet(text_value)
                 )
             )
 
@@ -285,145 +288,203 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
         "query": query,
         "query_tokens": query_tokens,
         "enable_seqscan": enable_seqscan,
+        "drop_stopwords": drop_stopwords,
+        "length_thresh": length_thresh,
         "method": "indexed_tsvector",
         "results": [hit.__dict__ for hit in hits],
     }
+
+
+def ts_indexed_v2(search_params: SearchParams) -> Dict[str, Any]:
+    query = search_params.query
+    table = search_params.table
+    top_k = search_params.top_k
+    enable_seqscan = search_params.enable_seqscan
+    length_thresh = search_params.length_thresh
+
+    hits: List[SearchHit] = []
+    err=None
+    try:
+        sql = f"""
+        WITH q AS (
+        SELECT websearch_to_tsquery('english', %s) AS tsq
+        )
+        SELECT
+        d.dream_id,
+        d.content,
+        ts_rank_cd(d.text_tokens, q.tsq, 32) AS score
+        FROM {table} d
+        CROSS JOIN q
+        WHERE d.text_tokens @@ q.tsq AND content_length >= %s
+        --AND d.nsfw = false
+        ORDER BY score DESC
+        LIMIT %s;
+        """
+        
+        with db_cursor() as cur:
+            cur.execute(f"SET enable_seqscan = {'on' if enable_seqscan else 'off'};")
+
+            cur.execute(sql, (query, length_thresh, top_k))
+            for dream_id, text, score in cur.fetchall():
+                text_value = text or ""
+
+                hits.append(
+                    SearchHit(
+                        dream_id=str(dream_id),
+                        score=float(score),
+                        snippet=_build_snippet(text_value)
+                    )
+                )
+    except Exception as e:
+        err = f"error: {e}"
+
+    
+    return {
+        "query": query,
+        "query_tokens": query.split(),
+        "enable_seqscan": enable_seqscan,
+        "method": "ts_indexed_v2",
+        "length_thresh": length_thresh,
+        "results": [hit.__dict__ for hit in hits],
+        "error": err
+    }
+
 
 
 # ---------------------------------------------------------------------
 # BM25: full-table scan path
 # ---------------------------------------------------------------------
 
-def bm25_search_full_scan(search_params: SearchParams) -> Dict[str, Any]:
-    """
-    Full-table BM25 scan.
+# def bm25_search_full_scan(search_params: SearchParams) -> Dict[str, Any]:
+#     """
+#     Full-table BM25 scan.
 
-    - No indices required.
-    - Two passes: first computes N / avgdl / df(query terms),
-      second computes scores and keeps a top_k heap.
-    """
+#     - No indices required.
+#     - Two passes: first computes N / avgdl / df(query terms),
+#       second computes scores and keeps a top_k heap.
+#     """
 
-    query = search_params.query
-    table = search_params.table
-    top_k = search_params.top_k
-    batch_size = search_params.bm25_batch_size
-    k1 = search_params.bm25_k1
-    b = search_params.bm25_b
-    drop_stopwords = search_params.drop_stopwords
-    enable_seqscan = search_params.enable_seqscan
+#     query = search_params.query
+#     table = search_params.table
+#     top_k = search_params.top_k
+#     batch_size = search_params.bm25_batch_size
+#     k1 = search_params.bm25_k1
+#     b = search_params.bm25_b
+#     drop_stopwords = search_params.drop_stopwords
+#     enable_seqscan = search_params.enable_seqscan
 
-    query_tokens = tokenise(query, drop_stopwords=drop_stopwords)
-    if not query_tokens:
-        return {
-            "query": query,
-            "query_tokens": [],
-            "stats": {},
-            "results": [],
-        }
+#     query_tokens = tokenise(query, drop_stopwords=drop_stopwords)
+#     if not query_tokens:
+#         return {
+#             "query": query,
+#             "query_tokens": [],
+#             "stats": {},
+#             "results": [],
+#         }
 
-    query_term_frequencies: Dict[str, int] = {}
-    for token in query_tokens:
-        query_term_frequencies[token] = query_term_frequencies.get(token, 0) + 1
+#     query_term_frequencies: Dict[str, int] = {}
+#     for token in query_tokens:
+#         query_term_frequencies[token] = query_term_frequencies.get(token, 0) + 1
 
-    query_terms = list(query_term_frequencies.keys())
-    query_terms_set = set(query_terms)
+#     query_terms = list(query_term_frequencies.keys())
+#     query_terms_set = set(query_terms)
 
 
 
-    sql = f"SELECT dream_id, content FROM {table} WHERE content_length >= %s;"
+#     sql = f"SELECT dream_id, content FROM {table} WHERE content_length >= %s;"
 
-    # ------------------------------------------------------------------
-    # ------------------------------------------------------------------
-    # PASS 1: compute df for query terms and average document length
-    # ------------------------------------------------------------------
-    # ------------------------------------------------------------------
-    document_frequencies: Dict[str, int] = {term: 0 for term in query_terms}
-    n_docs = 0
-    total_len = 0
+#     # ------------------------------------------------------------------
+#     # ------------------------------------------------------------------
+#     # PASS 1: compute df for query terms and average document length
+#     # ------------------------------------------------------------------
+#     # ------------------------------------------------------------------
+#     document_frequencies: Dict[str, int] = {term: 0 for term in query_terms}
+#     n_docs = 0
+#     total_len = 0
 
-    with db_cursor() as cur:
-        cur.execute(f"SET enable_seqscan = {'on' if enable_seqscan else 'off'};")
-        for _dream_id, text in _fetch_rows_in_batches(cur, sql, batch_size, (search_params.length_thresh,)):
-            tokens = tokenise(text, drop_stopwords=drop_stopwords)
+#     with db_cursor() as cur:
+#         cur.execute(f"SET enable_seqscan = {'on' if enable_seqscan else 'off'};")
+#         for _dream_id, text in _fetch_rows_in_batches(cur, sql, batch_size, (search_params.length_thresh,)):
+#             tokens = tokenise(text, drop_stopwords=drop_stopwords)
 
-            doc_len = len(tokens)
-            total_len += doc_len
-            n_docs += 1
+#             doc_len = len(tokens)
+#             total_len += doc_len
+#             n_docs += 1
 
-            tf = _term_frequencies(tokens, query_terms_set)
-            for term in query_terms:
-                if tf.get(term, 0) > 0:
-                    document_frequencies[term] += 1
+#             tf = _term_frequencies(tokens, query_terms_set)
+#             for term in query_terms:
+#                 if tf.get(term, 0) > 0:
+#                     document_frequencies[term] += 1
 
-    avgdl = (total_len / n_docs) if n_docs > 0 else 0.0
+#     avgdl = (total_len / n_docs) if n_docs > 0 else 0.0
 
-    idf: Dict[str, float] = {
-        term: _bm25_idf(n_docs, document_frequencies[term]) for term in query_terms
-    }
+#     idf: Dict[str, float] = {
+#         term: _bm25_idf(n_docs, document_frequencies[term]) for term in query_terms
+#     }
 
-    # ------------------------------------------------------------------
-    # ------------------------------------------------------------------
-    # PASS 2: compute scores and maintain a fixed-size top_k heap
-    # ------------------------------------------------------------------
-    # ------------------------------------------------------------------
-    heap: List[Tuple[float, int, SearchHit]] = []
+#     # ------------------------------------------------------------------
+#     # ------------------------------------------------------------------
+#     # PASS 2: compute scores and maintain a fixed-size top_k heap
+#     # ------------------------------------------------------------------
+#     # ------------------------------------------------------------------
+#     heap: List[Tuple[float, int, SearchHit]] = []
     
-    with db_cursor() as cur:
-        cur.execute(f"SET enable_seqscan = {'on' if enable_seqscan else 'off'};")
-        for dream_id, text in _fetch_rows_in_batches(cur, sql, batch_size, (search_params.length_thresh,)):
-            tokens = tokenise(text, drop_stopwords=drop_stopwords)
-            doc_len = len(tokens)
+#     with db_cursor() as cur:
+#         cur.execute(f"SET enable_seqscan = {'on' if enable_seqscan else 'off'};")
+#         for dream_id, text in _fetch_rows_in_batches(cur, sql, batch_size, (search_params.length_thresh,)):
+#             tokens = tokenise(text, drop_stopwords=drop_stopwords)
+#             doc_len = len(tokens)
 
-            tf = _term_frequencies(tokens, query_terms_set)
+#             tf = _term_frequencies(tokens, query_terms_set)
 
-            score = 0.0
-            for term in query_terms:
-                term_score = _bm25_term_score(
-                    tf=tf.get(term, 0),
-                    doc_len=doc_len,
-                    avgdl=avgdl,
-                    idf=idf[term],
-                    k1=k1,
-                    b=b,
-                )
-                score += term_score * float(query_term_frequencies.get(term, 1))
+#             score = 0.0
+#             for term in query_terms:
+#                 term_score = _bm25_term_score(
+#                     tf=tf.get(term, 0),
+#                     doc_len=doc_len,
+#                     avgdl=avgdl,
+#                     idf=idf[term],
+#                     k1=k1,
+#                     b=b,
+#                 )
+#                 score += term_score * float(query_term_frequencies.get(term, 1))
 
-            if score <= 0.0:
-                continue
+#             if score <= 0.0:
+#                 continue
 
-            text_value = text or ""
+#             text_value = text or ""
 
-            hit = SearchHit(
-                dream_id=dream_id,
-                score=score,
-                snippet=_build_snippet(text_value),
-            )
+#             hit = SearchHit(
+#                 dream_id=dream_id,
+#                 score=score,
+#                 snippet=_build_snippet(text_value),
+#             )
 
-            if len(heap) < top_k:
-                heapq.heappush(heap, (score, next(_hit_counter), hit))
-            else:
-                if score > heap[0][0]:
-                    heapq.heapreplace(heap, (score, next(_hit_counter), hit))
+#             if len(heap) < top_k:
+#                 heapq.heappush(heap, (score, next(_hit_counter), hit))
+#             else:
+#                 if score > heap[0][0]:
+#                     heapq.heapreplace(heap, (score, next(_hit_counter), hit))
 
-    hits: List[SearchHit] = [
-        entry[2] for entry in sorted(heap, key=lambda entry: entry[0], reverse=True)
-    ]
+#     hits: List[SearchHit] = [
+#         entry[2] for entry in sorted(heap, key=lambda entry: entry[0], reverse=True)
+#     ]
 
-    return {
-        "query": query,
-        "query_tokens": query_tokens,
-        "enable_seqscan": enable_seqscan,
-        "stats": {
-            "n_docs": n_docs,
-            "avgdl": avgdl,
-            "df": document_frequencies,
-            "idf": idf,
-            "k1": k1,
-            "b": b,
-            "drop_stopwords": drop_stopwords,
-        },
-        "results": [hit.__dict__ for hit in hits],
-    }
+#     return {
+#         "query": query,
+#         "query_tokens": query_tokens,
+#         "enable_seqscan": enable_seqscan,
+#         "stats": {
+#             "n_docs": n_docs,
+#             "avgdl": avgdl,
+#             "df": document_frequencies,
+#             "idf": idf,
+#             "k1": k1,
+#             "b": b,
+#             "drop_stopwords": drop_stopwords,
+#         },
+#         "results": [hit.__dict__ for hit in hits],
+#     }
 
 
 # ---------------------------------------------------------------------
@@ -438,7 +499,10 @@ def vector_search(search_params: SearchParams) -> Dict[str, List[Dict[str, Any] 
     Returns a list of small dicts, ready to be merged into a hybrid search
     representation.
     """
+    time_embed_0 = time()
     search_params = validateVectuh(search_params)
+    time_embed = time() - time_embed_0
+
     query = search_params.query
     query_vec_str = search_params.query_vec_str
     top_k = search_params.top_k
@@ -450,6 +514,7 @@ def vector_search(search_params: SearchParams) -> Dict[str, List[Dict[str, Any] 
         "method": "vector",
         "top_k": top_k,
         "enable_seqscan": enable_seqscan,
+        "time_embed": time_embed,
         "results": [],
         "error": None
     }
@@ -460,8 +525,6 @@ def vector_search(search_params: SearchParams) -> Dict[str, List[Dict[str, Any] 
 
             sql = f"""
             SELECT dream_id,
-                content,
-                1 - (embedding <=> %s) AS similarity
                 content,
                 1 - (embedding <=> %s) AS similarity
             FROM {table}
@@ -630,10 +693,11 @@ def hybrid_search(search_params: SearchParams) -> Dict[str, Any]:
 
 SEARCH_MODES = {
     "indexed": bm25_search_indexed,
-    "full_scan": bm25_search_full_scan,
+    "indexed2": ts_indexed_v2,
+    #"full_scan": bm25_search_full_scan,
     "vector": vector_search,
     "hybrid": hybrid_search,
-}
+}   
 
 
 if __name__ == "__main__":

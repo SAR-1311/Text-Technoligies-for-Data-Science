@@ -381,7 +381,7 @@ def list_dreams(req: https_fn.CallableRequest):
 # Search endpoints
 # ---------------------------------------------------------------------
 
-@https_fn.on_call(region="europe-west3", memory=1024)
+@https_fn.on_call(region="europe-west3", memory=1024, min_instances=1)
 def search(req: https_fn.CallableRequest):
     # print("aseach fucnoin aisdhaoidhaoisdiaod")
     # return {"results": "hello"}
@@ -422,6 +422,26 @@ def search_http(req: https_fn.Request):
     res_dict["runtime_seconds"] = run_time
 
     return res_dict
+
+
+
+@https_fn.on_request(region="europe-west3", memory=1024)
+def search_benchmark_http(req: https_fn.Request):
+    search_params = SearchParams.wrappa(req.args)
+
+    search_mode = search_params.mode
+    if search_mode not in SEARCH_MODES:
+        return https_fn.Response("wrong search mode arg")
+
+    search_fn = SEARCH_MODES[search_mode]
+
+    start_time = time()
+    res_dict = search_fn(search_params)
+    run_time = time() - start_time
+    res_dict["runtime_seconds"] = run_time
+
+    return res_dict
+
 
 
 # ---------------------------------------------------------------------
