@@ -2,11 +2,13 @@ class SearchResult {
   final String dreamId;
   final double score;
   final String snippet;
+  final bool isNsfw;
 
   SearchResult({
     required this.dreamId,
     required this.score,
     required this.snippet,
+    this.isNsfw = false,
   });
 
   String get id => dreamId;
@@ -31,10 +33,16 @@ class SearchResult {
       dreamId: id,
       score: score,
       snippet: (map['snippet'] ?? map['text'] ?? '').toString(),
+      isNsfw: map['nsfw'] == true,
     );
   }
 
   Map<String, dynamic> toMap() {
-    return {'dream_id': dreamId, 'score': score, 'snippet': snippet};
+    return {
+      'dream_id': dreamId,
+      'score': score,
+      'snippet': snippet,
+      'nsfw': isNsfw,
+    };
   }
 }

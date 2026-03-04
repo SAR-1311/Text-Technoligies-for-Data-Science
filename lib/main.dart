@@ -1,13 +1,21 @@
 import 'package:Dreamscape/theme/colors.dart';
-import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import 'firebase_options.dart';
+import 'pages/dream_detail_page.dart';
 import 'pages/dreamscape_search.dart';
 import 'pages/dreams_management.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (kIsWeb) {
+    setUrlStrategy(PathUrlStrategy());
+  }
+
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   runApp(const MyApp());
 }
@@ -15,11 +23,40 @@ void main() async {
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
+  Route<dynamic> _onGenerateRoute(RouteSettings settings) {
+    final routeName = settings.name ?? '/';
+    final uri = Uri.tryParse(routeName);
+    final segments = uri?.pathSegments ?? const <String>[];
+
+    if (segments.length == 2 && segments.first == 'dream') {
+      final dreamId = segments[1].trim();
+      final args = settings.arguments is DreamDetailPageArgs
+          ? settings.arguments as DreamDetailPageArgs
+          : null;
+
+      return MaterialPageRoute(
+        settings: settings,
+        builder: (_) => DreamDetailPage(
+          dreamId: dreamId,
+          initialText: args?.initialText,
+          initialTitle: args?.initialTitle,
+          initialNsfw: args?.initialNsfw,
+        ),
+      );
+    }
+
+    return MaterialPageRoute(
+      settings: settings,
+      builder: (_) => const DreamscapeHome(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Dreamscape',
       debugShowCheckedModeBanner: false,
+      onGenerateRoute: _onGenerateRoute,
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
@@ -27,7 +64,6 @@ class MyApp extends StatelessWidget {
           primary: DreamscapeColors.pinkOrchid,
           secondary: DreamscapeColors.lilac,
           surface: DreamscapeColors.surfaceDark,
-
           secondaryContainer:
               DreamscapeColors.surfaceMedium, // fixes nav indicator
           onPrimary: DreamscapeColors.background,
@@ -76,7 +112,6 @@ class MyApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const DreamscapeHome(),
     );
   }
 }

@@ -15,7 +15,7 @@ HTTP endpoints use `@https_fn.on_request(region="europe-west3")`.
   - `length_min_chars` default `0`
   - `length_max_chars` default omitted (`no max`)
   - Legacy `length_thresh` is still accepted and mapped to `length_min_chars` when `length_min_chars` is absent
-- **Output**: `{ query, method, runtime_seconds, results: [{ dream_id, score, snippet, ...mode_fields }] }`
+- **Output**: `{ query, method, runtime_seconds, results: [{ dream_id, score, snippet, nsfw, ...mode_fields }] }`
 - **Error**: `{ error: "..." }`
 
 ### add_dream
@@ -25,7 +25,7 @@ HTTP endpoints use `@https_fn.on_request(region="europe-west3")`.
 
 ### get_dream
 - **Input**: `{ dream_id }`
-- **Output**: `{ dream_id, title, text }`
+- **Output**: `{ dream_id, title, text, nsfw }`
 
 ### update_dream
 - **Input**: `{ dream_id, text }`
@@ -38,11 +38,11 @@ HTTP endpoints use `@https_fn.on_request(region="europe-west3")`.
 
 ### list_dreams
 - **Input**: `{ limit? (1-100, default 20), offset? (default 0) }`
-- **Output**: `{ dreams: [{ dream_id, title, text, snippet }], total, limit, offset }`
+- **Output**: `{ dreams: [{ dream_id, text, snippet, nsfw }], total, limit, offset }`
 
 ### random_dream
 - **Input**: `{}`
-- **Output**: `{ dream_id, title, text, snippet }`
+- **Output**: `{ dream_id, title, text, snippet, nsfw }`
 
 ### analyse_dream
 - **Input**: `{ dream_id }` (also accepts `id` key)
@@ -52,7 +52,7 @@ HTTP endpoints use `@https_fn.on_request(region="europe-west3")`.
 ### find_related_dreams
 - **Input**: `{ dream_id, top_k? }`
 - **Output**:
-  - `{ dream_id, root_text, results: [{ dream_id, similarity, text, snippet }] }`
+  - `{ dream_id, root_text, root_nsfw, results: [{ dream_id, similarity, text, snippet, nsfw }] }`
 - **Error**: `{ error: "..." }`
 
 ### get_dream_count

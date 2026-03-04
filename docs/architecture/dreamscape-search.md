@@ -10,24 +10,28 @@ Dreamscape supports four search modes, all accessed through a single `search` ca
 - Uses PostgreSQL `tsvector` with GIN index
 - Uses `ts_rank()` scoring for lexical relevance
 - Applies length bounds + NSFW filters before ranking
+- Returns `{ dream_id, score, snippet, nsfw }`
 
 ### full_scan
 - Two-pass BM25 scoring over filtered rows
 - Pass 1: compute document frequencies and average document length
 - Pass 2: score each document and keep a top-k heap
 - Batched reads via `fetchmany()` to control memory
+- Returns `{ dream_id, score, snippet, nsfw }`
 
 ### vector
 - Embeds query via Gemini embeddings
 - Uses pgvector cosine distance (`<=>`)
 - Converts similarity into the normalized `score` output field
 - Applies identical length + NSFW filters used by lexical modes
+- Returns `{ dream_id, similarity, score, snippet, nsfw }`
 
 ### hybrid
 - Combines lexical (`indexed`) and semantic (`vector`) candidates
 - Uses `alpha` weighting: `score = alpha * lex_norm + (1 - alpha) * sim`
 - Uses `lex_k` and `vec_k` candidate pool sizes
 - Returns `score` and `hybrid_score` for visibility/debugging
+- Carries forward `nsfw` metadata from merged candidate pools
 
 ## Shared Filtering Layer
 
@@ -37,7 +41,7 @@ All modes share the same pre-ranking filters:
 - `nsfw_filter` (`all`, `sfw_only`, `nsfw_only`)
 
 Backward compatibility:
-- legacy `length_thresh` is still accepted and mapped to `length_min_chars` when `length_min_chars` is missing.
+- Legacy `length_thresh` is still accepted and mapped to `length_min_chars` when `length_min_chars` is missing.
 
 ## Pipeline
 
@@ -49,6 +53,16 @@ query -> tokenise -> mode dispatch
   hybrid:    indexed(lex_k) + vector(vec_k) -> normalize -> blend(alpha) -> top_k
 ```
 
+## Deep-Link Routing
+
+The Flutter web app now supports path-based deep links for dreams:
+- `/` -> `DreamscapeHome` (search + management shell)
+- `/dream/<dream_id>` -> standalone `DreamDetailPage`
+
+Implementation details:
+- `main.dart` uses `PathUrlStrategy` for non-hash URLs.
+- Firebase Hosting uses SPA rewrites (`** -> /index.html`) so hard refresh and direct navigation keep working.
+
 ## Key Files
 
 | File | Role |
@@ -56,8 +70,11 @@ query -> tokenise -> mode dispatch
 | `functions/core/search.py` | Search params parsing, filter SQL, all mode implementations |
 | `functions/main.py` | `search`, `search_http`, `find_related_dreams`, `get_dream` endpoints |
 | `lib/models/dream_search_params.dart` | Flutter-side search parameter model + request serialization |
-| `lib/pages/dreamscape_search.dart` | Search UI, advanced settings, loading overlay |
-| `lib/pages/dream_graph_page.dart` | Graph neighbors UI with full-text node payload support |
+| `lib/models/search_result.dart` | Search result parsing (`score` fallback + `nsfw`) |
+| `lib/pages/dreamscape_search.dart` | Search UI, advanced settings, loading overlay, dream routing |
+| `lib/pages/dream_graph_page.dart` | Graph neighbors UI with full-text + NSFW node metadata |
+| `lib/pages/dream_detail_page.dart` | Standalone dream detail destination for links and in-app opens |
+| `firebase.json` | SPA rewrite for deep-link routing |
 
 ## SearchParams Contract
 

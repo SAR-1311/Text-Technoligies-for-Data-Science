@@ -6,8 +6,11 @@ import '../models/dream_search_params.dart';
 import '../models/search_result.dart';
 import '../services/dream_service.dart';
 import '../theme/colors.dart';
+import '../utils/dream_links.dart';
 import '../widgets/hover_tap_surface.dart';
 import '../widgets/liquid_glass_container.dart';
+import '../widgets/nsfw_badge.dart';
+import 'dream_detail_page.dart';
 import 'dream_graph_page.dart';
 
 class DreamscapeSearch extends StatefulWidget {
@@ -93,6 +96,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
         dreamId: response['dream_id'],
         snippet: response['snippet'] ?? response['text'] ?? '',
         score: 1.0,
+        isNsfw: response['nsfw'] == true,
       );
 
       setState(() {
@@ -234,25 +238,25 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                               child: Text(
                                 'Indexed (default)',
                                 style: TextStyle(
-                                    color: DreamscapeColors.textPrimary
+                                  color: DreamscapeColors.textPrimary,
                                 ),
                               ),
                             ),
-                            DropdownMenuItem(
-                              value: 'full_scan',
-                              child: Text(
-                                'Full scan BM25',
-                                style: TextStyle(
-                                    color: DreamscapeColors.textPrimary
-                                ),
-                              ),
-                            ),
+                            // DropdownMenuItem(
+                            //   value: 'full_scan',
+                            //   child: Text(
+                            //     'Full scan BM25',
+                            //     style: TextStyle(
+                            //         color: DreamscapeColors.textPrimary
+                            //     ),
+                            //   ),
+                            // ),
                             DropdownMenuItem(
                               value: 'vector',
                               child: Text(
                                 'Vector similarity',
                                 style: TextStyle(
-                                    color: DreamscapeColors.textPrimary
+                                  color: DreamscapeColors.textPrimary,
                                 ),
                               ),
                             ),
@@ -261,7 +265,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                               child: Text(
                                 'Hybrid (lexical + vector)',
                                 style: TextStyle(
-                                    color: DreamscapeColors.textPrimary
+                                  color: DreamscapeColors.textPrimary,
                                 ),
                               ),
                             ),
@@ -884,7 +888,11 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
     return GestureDetector(
       // minWidth: 0.0,
       // padding: EdgeInsets.zero,
-      onTap: () => _showDreamDetail(result),
+      onTap: () => _openDreamPage(
+        dreamId: result.dreamId,
+        initialText: result.snippet,
+        initialNsfw: result.isNsfw,
+      ),
       child: LiquidGlassContainer(
         blur: 16.0,
         backgroundColor: DreamscapeColors.glassMedium,
@@ -950,6 +958,10 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                     ],
                   ),
                 ),
+                if (result.isNsfw) ...[
+                  const SizedBox(width: 8),
+                  const NsfwBadge(size: 24),
+                ],
               ],
             ),
             const SizedBox(height: 16),
@@ -1018,9 +1030,42 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                     ],
                   ),
                 ),
+                _buildShareButton(result),
                 _buildGraphButton(result),
                 _buildAnalyseButton(result),
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildShareButton(SearchResult result) {
+    return HoverTapSurface(
+      onTap: () => shareDreamLink(context, result.dreamId),
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: DreamscapeColors.lilac.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: DreamscapeColors.lilac.withValues(alpha: 0.4),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.share, size: 15, color: DreamscapeColors.lilac),
+            const SizedBox(width: 7),
+            Text(
+              'Share',
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: DreamscapeColors.lilac,
+              ),
             ),
           ],
         ),
@@ -1036,6 +1081,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
           builder: (_) => DreamGraphPage(
             dreamId: result.dreamId,
             initialSnippet: result.snippet,
+            initialIsNsfw: result.isNsfw,
             searchQuery: _lastQuery,
           ),
         ),
@@ -1287,10 +1333,17 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
     );
   }
 
-  void _showDreamDetail(SearchResult result) {
-    showDialog(
-      context: context,
-      builder: (context) => _DreamDetailDialog(result: result),
+  void _openDreamPage({
+    required String dreamId,
+    String? initialText,
+    bool? initialNsfw,
+  }) {
+    Navigator.of(context).pushNamed(
+      '/dream/$dreamId',
+      arguments: DreamDetailPageArgs(
+        initialText: initialText,
+        initialNsfw: initialNsfw,
+      ),
     );
   }
 }
@@ -1319,142 +1372,6 @@ class _SliderLabel extends StatelessWidget {
           style: GoogleFonts.inter(color: DreamscapeColors.textSecondary),
         ),
       ],
-    );
-  }
-}
-
-class _DreamDetailDialog extends StatefulWidget {
-  final SearchResult result;
-
-  const _DreamDetailDialog({required this.result});
-
-  @override
-  State<_DreamDetailDialog> createState() => _DreamDetailDialogState();
-}
-
-class _DreamDetailDialogState extends State<_DreamDetailDialog> {
-  String? _fullText;
-  bool _isLoading = true;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _fetchFullDream();
-  }
-
-  Future<void> _fetchFullDream() async {
-    try {
-      final response = await DreamService.getDream(widget.result.dreamId);
-      if (!mounted) return;
-
-      if (response['error'] != null) {
-        setState(() {
-          _error = response['error'];
-          _isLoading = false;
-        });
-      } else {
-        setState(() {
-          _fullText =
-              response['text'] ?? response['content'] ?? widget.result.snippet;
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _isLoading = false;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 600, maxHeight: 500),
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: DreamscapeColors.dustyGrape,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.nights_stay, color: DreamscapeColors.textPrimary),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Dream Details',
-                    style: GoogleFonts.poppins(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                      color: DreamscapeColors.textPrimary,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(
-                    Icons.close,
-                    color: DreamscapeColors.textPrimary,
-                  ),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-            const Divider(),
-            const SizedBox(height: 16),
-            Text(
-              'Dream ID: ${widget.result.dreamId}',
-              style: TextStyle(
-                fontSize: 12,
-                color: DreamscapeColors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Relevance Score: ${(widget.result.score * 100).toStringAsFixed(2)}%',
-              style: TextStyle(
-                fontSize: 12,
-                color: DreamscapeColors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Flexible(
-              child: _isLoading
-                  ? Center(
-                      child: CircularProgressIndicator(
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          DreamscapeColors.dustyGrape,
-                        ),
-                      ),
-                    )
-                  : _error != null
-                  ? Center(
-                      child: Text(
-                        'Error: $_error',
-                        style: TextStyle(color: DreamscapeColors.amethystSmoke),
-                      ),
-                    )
-                  : SingleChildScrollView(
-                      child: SelectableText(
-                        _fullText ?? widget.result.snippet,
-                        style: TextStyle(
-                          fontSize: 16,
-                          height: 1.6,
-                          color: DreamscapeColors.textPrimary,
-                        ),
-                      ),
-                    ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

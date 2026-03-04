@@ -6,19 +6,24 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 import '../models/graph_node.dart';
 import '../services/dream_service.dart';
 import '../theme/colors.dart';
+import '../utils/dream_links.dart';
 import '../widgets/liquid_glass_container.dart';
 import '../widgets/hover_tap_surface.dart';
+import '../widgets/nsfw_badge.dart';
+import 'dream_detail_page.dart';
 
 class DreamGraphPage extends StatefulWidget {
   final String dreamId;
   final String initialSnippet;
   final String? searchQuery;
+  final bool initialIsNsfw;
 
   const DreamGraphPage({
     super.key,
     required this.dreamId,
     required this.initialSnippet,
     this.searchQuery,
+    this.initialIsNsfw = false,
   });
 
   @override
@@ -169,6 +174,7 @@ class _DreamGraphPageState extends State<DreamGraphPage>
       snippet: (response['root_text'] ?? initialSnippet).toString(),
       similarity: 1.0,
       isRoot: true,
+      isNsfw: response['root_nsfw'] == true || widget.initialIsNsfw,
       position: const Offset(400, 400),
     );
 
@@ -185,6 +191,7 @@ class _DreamGraphPageState extends State<DreamGraphPage>
               1.0,
             ),
             isRoot: false,
+            isNsfw: r['nsfw'] == true,
             position: const Offset(400, 400),
           ),
         )
@@ -241,6 +248,7 @@ class _DreamGraphPageState extends State<DreamGraphPage>
       snippet: (response['root_text'] ?? pivotNode.snippet).toString(),
       similarity: 1.0,
       isRoot: true,
+      isNsfw: response['root_nsfw'] == true || pivotNode.isNsfw,
       position: Offset(_canvasSize.width / 2, _canvasSize.height / 2),
     );
 
@@ -257,6 +265,7 @@ class _DreamGraphPageState extends State<DreamGraphPage>
               1.0,
             ),
             isRoot: false,
+            isNsfw: r['nsfw'] == true,
             position: Offset(_canvasSize.width / 2, _canvasSize.height / 2),
           ),
         )
@@ -740,6 +749,10 @@ class _DreamGraphPageState extends State<DreamGraphPage>
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                if (node.isNsfw) ...[
+                  const SizedBox(width: 8),
+                  const NsfwBadge(size: 22),
+                ],
                 HoverTapSurface(
                   onTap: () => setState(() {
                     _selectedNode = null;
@@ -822,6 +835,34 @@ class _DreamGraphPageState extends State<DreamGraphPage>
                       color: DreamscapeColors.amethystSmoke,
                     ),
               onTap: _isAnalysing ? null : _analyseSelectedNode,
+            ),
+            const SizedBox(height: 10),
+            _buildActionButton(
+              label: 'Open dream',
+              color: DreamscapeColors.lilac,
+              icon: Icon(
+                Icons.open_in_new,
+                size: 16,
+                color: DreamscapeColors.lilac,
+              ),
+              onTap: () => Navigator.of(context).pushNamed(
+                '/dream/${node.dreamId}',
+                arguments: DreamDetailPageArgs(
+                  initialText: node.snippet,
+                  initialNsfw: node.isNsfw,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            _buildActionButton(
+              label: 'Share',
+              color: DreamscapeColors.dustyGrape,
+              icon: Icon(
+                Icons.share,
+                size: 16,
+                color: DreamscapeColors.dustyGrape,
+              ),
+              onTap: () => shareDreamLink(context, node.dreamId),
             ),
 
             // Explore → pivot button (hidden for root node)
