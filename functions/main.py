@@ -454,6 +454,88 @@ def search_benchmark_http(req: https_fn.Request):
 
     return res_dict
 
+@https_fn.on_request(region="europe-west3", memory=1024)
+def search_quality_evaluation(req: https_fn.Request):
+
+    # 🔹 Define ground truth
+    GROUND_TRUTH = {
+        "ghost": ["1iqtlpd", "1ielqgg"],
+        "cave": ["1iqtlpd"],
+        "water": ["1abc123"]
+    }
+
+    search_mode = "bm25"
+    search_fn = SEARCH_MODES[search_mode]
+
+    # 🔹 Get ALL dream IDs from database
+    all_dream_ids = get_all_dream_ids()   # implement this
+    total_documents = len(all_dream_ids)
+
+    precision_list = []
+    recall_list = []
+    mrr_list = []
+    accuracy_list = []
+    f1_list = []
+
+    K = 5  # Precision@5
+
+    for query, relevant_ids in GROUND_TRUTH.items():
+
+        params = SearchParams(query=query, mode=search_mode)
+        results = search_fn(params)
+
+        retrieved_ids = [r["id"] for r in results.get("results", [])][:K]
+
+        # 🔹 Compute confusion matrix components
+        TP = len(set(retrieved_ids) & set(relevant_ids))
+        FP = len(set(retrieved_ids) - set(relevant_ids))
+        FN = len(set(relevant_ids) - set(retrieved_ids))
+        TN = total_documents - (TP + FP + FN)
+
+        # 🔹 Precision
+        precision = TP / (TP + FP) if (TP + FP) > 0 else 0
+        precision_list.append(precision)
+
+        # 🔹 Recall
+        recall = TP / (TP + FN) if (TP + FN) > 0 else 0
+        recall_list.append(recall)
+
+        # 🔹 Accuracy
+        accuracy = (TP + TN) / total_documents if total_documents > 0 else 0
+        accuracy_list.append(accuracy)
+
+        # 🔹 F1 Score
+        if precision + recall > 0:
+            f1 = 2 * (precision * recall) / (precision + recall)
+        else:
+            f1 = 0
+        f1_list.append(f1)
+
+        # 🔹 MRR
+        rank = 0
+        for i, doc_id in enumerate(retrieved_ids):
+            if doc_id in relevant_ids:
+                rank = i + 1
+                break
+        reciprocal_rank = 1 / rank if rank > 0 else 0
+        mrr_list.append(reciprocal_rank)
+
+    # 🔹 Average metrics
+    avg_precision = sum(precision_list) / len(precision_list)
+    avg_recall = sum(recall_list) / len(recall_list)
+    avg_accuracy = sum(accuracy_list) / len(accuracy_list)
+    avg_f1 = sum(f1_list) / len(f1_list)
+    avg_mrr = sum(mrr_list) / len(mrr_list)
+
+    return {
+        "average_precision": avg_precision,
+        "average_recall": avg_recall,
+        "average_accuracy": avg_accuracy,
+        "average_f1_score": avg_f1,
+        "mean_reciprocal_rank": avg_mrr,
+        "total_documents": total_documents
+    }
+
 
 
 # ---------------------------------------------------------------------
