@@ -187,7 +187,7 @@ def get_dream(req: https_fn.CallableRequest):
         with db_cursor() as cur:
             cur.execute( # sldufhosiudfhgsduf
                 """
-                SELECT dream_id, title, text
+                SELECT dream_id, title, content
                 FROM dreamscape 
                 WHERE dream_id::text = %s
                 """,
