@@ -185,10 +185,14 @@ def get_dream(req: https_fn.CallableRequest):
 
     try:
         with db_cursor() as cur:
-            cur.execute( # sldufhosiudfhgsduf
+            cur.execute(
                 """
-                SELECT dream_id, title, content
-                FROM dreamscape 
+                SELECT
+                    dream_id,
+                    title,
+                    COALESCE(content, body, '') AS text,
+                    COALESCE(nsfw, FALSE) AS nsfw
+                FROM dreamscape
                 WHERE dream_id::text = %s
                 """,
                 (dream_id,),
@@ -202,10 +206,10 @@ def get_dream(req: https_fn.CallableRequest):
             "dream_id": str(row[0]),
             "title": row[1] or "",
             "text": row[2] or "",
+            "nsfw": bool(row[3]),
         }
     except Exception as e:
         return {"error": f"Failed to get dream: {e}"}
-
 
 @https_fn.on_call(region="europe-west3", secrets=_ALL_SECRETS)
 def update_dream(req: https_fn.CallableRequest):
@@ -313,7 +317,7 @@ def random_dream(req: https_fn.CallableRequest):
         with db_cursor() as cur:
 
             cur.execute(
-                "SELECT dream_id, title, content FROM dreamscape ORDER BY RANDOM() LIMIT 1;"
+                "SELECT dream_id, title, content, COALESCE(nsfw, FALSE) FROM dreamscape ORDER BY RANDOM() LIMIT 1;"
             )
             row = cur.fetchone()
 
@@ -327,6 +331,7 @@ def random_dream(req: https_fn.CallableRequest):
                 "title": row[1] or "",
                 "text": content,
                 "snippet": _build_snippet(content),
+                "nsfw": bool(row[3]),
             }
     except Exception as e:
         return {"error": f"Failed to get random dream: {e}"}
@@ -353,7 +358,7 @@ def list_dreams(req: https_fn.CallableRequest):
             total = cur.fetchone()[0]
 
             cur.execute(
-                "SELECT dream_id, content FROM dreamscape ORDER BY dream_id LIMIT %s OFFSET %s;",
+                "SELECT dream_id, content, COALESCE(nsfw, FALSE) FROM dreamscape ORDER BY dream_id LIMIT %s OFFSET %s;",
                 (limit, offset)
             )
             rows = cur.fetchall()
@@ -364,7 +369,8 @@ def list_dreams(req: https_fn.CallableRequest):
                 dreams.append({
                     "dream_id": str(row[0]),
                     "text": text,
-                    "snippet": (text[:200] + "…") if len(text) > 200 else text
+                    "snippet": (text[:200] + "…") if len(text) > 200 else text,
+                    "nsfw": bool(row[2]),
                 })
 
             return {
@@ -383,44 +389,50 @@ def list_dreams(req: https_fn.CallableRequest):
 
 @https_fn.on_call(region="europe-west3", memory=1024)
 def search(req: https_fn.CallableRequest):
-    # print("aseach fucnoin aisdhaoidhaoisdiaod")
-    # return {"results": "hello"}
-    print(req)
-    print()
-    print(req.data)
-    search_params = SearchParams.wrappa(req.data)
+    data = req.data or {}
+    search_params = SearchParams.wrappa(data)
+
+    if not search_params.query:
+        return {"error": "query is required and cannot be empty."}
 
     search_mode = search_params.mode
     if search_mode not in SEARCH_MODES:
-        return {"error": f"Invalid search mode. Must be one of: {SEARCH_MODES.keys()}"}
+        return {"error": f"Invalid search mode. Must be one of: {list(SEARCH_MODES.keys())}"}
 
-    
     search_fn = SEARCH_MODES[search_mode]
-    
+
     start_time = time()
     res_dict = search_fn(search_params)
     run_time = time() - start_time
+
+    if "error" in res_dict and isinstance(res_dict["error"], Exception):
+        res_dict["error"] = str(res_dict["error"])
+
     res_dict["runtime_seconds"] = run_time
-
     return res_dict
-
 
 
 @https_fn.on_request(region="europe-west3", memory=1024)
 def search_http(req: https_fn.Request):
     search_params = SearchParams.wrappa(req.args)
 
+    if not search_params.query:
+        return https_fn.Response("query is required", status=400)
+
     search_mode = search_params.mode
     if search_mode not in SEARCH_MODES:
-        return https_fn.Response("wrong search mode arg")
+        return https_fn.Response("wrong search mode arg", status=400)
 
     search_fn = SEARCH_MODES[search_mode]
 
     start_time = time()
     res_dict = search_fn(search_params)
     run_time = time() - start_time
-    res_dict["runtime_seconds"] = run_time
 
+    if "error" in res_dict and isinstance(res_dict["error"], Exception):
+        res_dict["error"] = str(res_dict["error"])
+
+    res_dict["runtime_seconds"] = run_time
     return res_dict
 
 
@@ -611,7 +623,12 @@ def find_related_dreams(req: https_fn.CallableRequest):
     """
     Find dreams semantically similar to a given dream using pgvector cosine distance.
     Call with: { "dream_id": "<uuid>", "top_k": 8 }
-    Returns:   { "dream_id": "<uuid>", "results": [{ "dream_id", "similarity", "snippet" }] }
+    Returns: {
+      "dream_id": "<uuid>",
+      "root_text": "...",
+      "root_nsfw": false,
+      "results": [{ "dream_id", "similarity", "text", "snippet", "nsfw" }]
+    }
     """
     data = req.data or {}
     dream_id = str(data.get("dream_id", "")).strip()
@@ -626,16 +643,38 @@ def find_related_dreams(req: https_fn.CallableRequest):
         with db_cursor() as cur:
             cur.execute(
                 """
+                SELECT content, embedding, COALESCE(nsfw, FALSE)
+                FROM dreamscape
+                WHERE dream_id::text = %s
+                """,
+                (dream_id,),
+            )
+            root_row = cur.fetchone()
+
+            if root_row is None:
+                return {"error": f"Dream not found for id={dream_id}"}
+
+            root_text = root_row[0] or ""
+            root_embedding = root_row[1]
+            root_nsfw = bool(root_row[2])
+
+            if root_embedding is None:
+                return {"error": "Dream has no embedding, cannot compute neighbours."}
+
+            cur.execute(
+                """
                 SELECT
                     d.dream_id::text,
                     1 - (d.embedding <=> root.embedding) AS similarity,
-                    LEFT(d.content, 200) AS snippet
+                    d.content AS text,
+                    COALESCE(d.nsfw, FALSE) AS nsfw
                 FROM dreamscape d
                 CROSS JOIN (
-                    SELECT embedding FROM dreamscape
-                    WHERE dream_id = %s AND embedding IS NOT NULL
+                    SELECT embedding
+                    FROM dreamscape
+                    WHERE dream_id::text = %s AND embedding IS NOT NULL
                 ) AS root
-                WHERE d.dream_id != %s AND d.embedding IS NOT NULL
+                WHERE d.dream_id::text != %s AND d.embedding IS NOT NULL
                 ORDER BY d.embedding <=> root.embedding
                 LIMIT %s;
                 """,
@@ -643,19 +682,28 @@ def find_related_dreams(req: https_fn.CallableRequest):
             )
             rows = cur.fetchall()
 
-        results = [
-            {
-                "dream_id": str(row[0]),
-                "similarity": float(row[1]),
-                "snippet": (row[2] or "") + ("…" if len(row[2] or "") >= 200 else ""),
-            }
-            for row in rows
-        ]
-        return {"dream_id": dream_id, "results": results}
+        results = []
+        for row in rows:
+            text_value = row[2] or ""
+            results.append(
+                {
+                    "dream_id": str(row[0]),
+                    "similarity": float(row[1]),
+                    "text": text_value,
+                    "snippet": _build_snippet(text_value),
+                    "nsfw": bool(row[3]),
+                }
+            )
+
+        return {
+            "dream_id": dream_id,
+            "root_text": root_text,
+            "root_nsfw": root_nsfw,
+            "results": results,
+        }
 
     except Exception as e:
         return {"error": f"find_related_dreams failed: {e}"}
-
 
 
 # The snippet builder (shared with endpoint responses)
