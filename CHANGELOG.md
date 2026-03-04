@@ -14,6 +14,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Testing guide (TESTING.md)
 - Contributing guidelines (CONTRIBUTING.md)
 
+### Fixed
+
+#### 2026-02-27 — Related Dreams Graph feature
+
+**Files created:**
+- `lib/pages/dream_graph_page.dart` — Full-screen force-directed graph page with CustomPainter physics simulation, glassmorphic node rendering, side detail panel, and pivot animation
+- `lib/models/graph_node.dart` — GraphNode data class with mutable physics fields (position, velocity, opacity)
+
+**Files modified:**
+- `functions/main.py` — Added `find_related_dreams` callable endpoint using pgvector CROSS JOIN subquery for semantic similarity
+- `lib/services/dream_service.dart` — Added `findRelatedDreams()` method
+- `lib/pages/dreamscape_search.dart` — Added "Explore" graph button to each search result card
+
+**Feature summary:** From any search result, tap "Explore" to open a full-screen force-directed graph. The root dream (pink orchid center node) is connected to its 8 most semantically similar dreams (pgvector cosine distance). Nodes spawn from center and animate outward via force-directed physics. Tapping a node shows a glassmorphic side panel with snippet, similarity %, Analyse button, and an "Explore →" pivot button that re-centers the graph on that dream.
+
+---
+
+#### 2026-02-27 — `get_newest_dreams` timeout fix
+**File:** `functions/core/reddit.py` — `fetch_old_dreams()`
+
+**Bug 1: No HTTP timeout on external API call**
+- `requests.get(base_url, params=params)` had no `timeout` parameter
+- If `pullpush.io` was slow or unresponsive, the call hung indefinitely, silently consuming the 180s Firebase function timeout with no error logged
+- **Fix:** Added `timeout=30` to the `requests.get` call (line 42)
+
+**Bug 2: Infinite pagination loop when an entire batch fails to parse**
+- The `before` cursor (used for paginating Reddit posts) was only advanced inside the `for` loop when a dream was *successfully* appended
+- If all 50 posts in a batch failed to parse (malformed data, missing fields), `before` never changed
+- The next API call re-fetched the exact same batch → same failures → infinite loop with 3s sleeps until Firebase killed the function at 180s
+- **Fix:** Compute `next_before = min(created_utc) - 1` from the raw batch *before* the parsing loop, then assign `before = next_before` after the loop (lines 54-55, 77). Pagination now always advances regardless of parse failures.
+
 ## [0.1.0] - 2024-02-05
 
 ### Added
