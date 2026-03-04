@@ -223,31 +223,7 @@ def update_dream(req: https_fn.CallableRequest):
     if not text:
         return {"error": "text is required."}
 
-    try:
-        # Re-embed the updated text
-        embedding = embed_txt(text)
-        embedding_str = "[" + ",".join(map(str, embedding)) + "]"
-
-        # Update the dream in the database
-        with db_cursor() as cur:
-
-            cur.execute(
-                """UPDATE dreamscape
-                   SET content = %s, body = %s, embedding = %s::vector
-                   WHERE dream_id = %s;""",
-                (text, text, embedding_str, dream_id)
-            )
-
-            if cur.rowcount == 0:
-                return {"error": "Dream not found."}
-
-            return {"success": True, "dream_id": dream_id, "message": "Dream updated."}
-
-    except Exception as e:
-        return {"error": f"Failed to update dream: {e}"}
-
-
-@https_fn.on_call(region="europe-west3", secrets=_DB_SECRETS)
+@https_fn.on_call(region="europe-west3")
 def delete_dream(req: https_fn.CallableRequest):
 
     # Get the dream id from the request
@@ -268,7 +244,69 @@ def delete_dream(req: https_fn.CallableRequest):
         return {"error": f"Failed to delete dream: {e}"}
 
 
-@https_fn.on_call(region="europe-west3", secrets=_DB_SECRETS)
+@https_fn.on_request(region="europe-west3")
+def get_dream_count_http(req: https_fn.Request):
+    """
+    HTTP endpoint returns run time information
+    """
+    p = ""
+    try:
+        t0 = time()
+        count, lut = FirebaseDB.get_doc_db_count_cache() # load cached count and timestamp
+        p += f"cache get success {count}, {lut} @ {time()-t0}s | "
+    except Exception as e:
+        p += f"err getting cache {e} | "
+
+    deltaT = datetime.now().timestamp() - lut
+    if (deltaT) < 60: # check if its within 1 min
+        return https_fn.Response(f"{p} count: {count}, no update: {deltaT}s")
+
+    try: # update val if more than 1min
+        t0 = time()
+        with db_cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM dreamscape;")
+            count = cur.fetchone()[0]
+        p += f"success reading db {count} @ {time()-t0}s | "
+    except Exception as e:
+        p += f"err reading db {e} | "
+    
+    try: # write to cache
+        FirebaseDB.set_doc_db_count_cache(count, datetime.now().timestamp())
+        return https_fn.Response(f"{p} fs update success | count: {count}, update, {deltaT}s")
+    except Exception as e:
+        return https_fn.Response(f"{p} | {e} | fs bad update.")
+    
+
+# ---------------------------------------------------------------------
+# Dream count endpoints
+# ---------------------------------------------------------------------
+
+@https_fn.on_call(region="europe-west3")
+def get_dream_count(req: https_fn.CallableRequest):
+    """
+    internal endpoint: returns {"count": number}
+    """
+    try:
+        count, lut = FirebaseDB.get_doc_db_count_cache() # try read from fs "cache"
+
+        deltaT = datetime.now().timestamp() - lut
+        if (deltaT) < 60:
+            return {"count": count}
+
+        with db_cursor() as cur: # update fs if outdated
+            cur.execute("SELECT COUNT(*) FROM dreamscape;")
+            count = cur.fetchone()[0]
+
+        # Update the cache
+        FirebaseDB.set_doc_db_count_cache(count, datetime.now().timestamp())
+
+        return {"count": count}
+
+    except Exception as e:
+        return {"error": f"Failed to retrieve dream count: {e}"}
+
+
+@https_fn.on_call(region="europe-west3")
 def random_dream(req: https_fn.CallableRequest):
 
     try:
