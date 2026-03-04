@@ -1,3 +1,4 @@
+import 'package:Dreamscape/models/dream_search_params.dart';
 import 'package:Dreamscape/models/search_result.dart';
 import 'package:Dreamscape/services/dream_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,21 +34,60 @@ void main() {
         calls.add(_Call(name, data));
         return {
           'results': [
-            {'dream_id': 'd1', 'snippet': 'first', 'score': 0.9},
-            {'dream_id': 'd2', 'snippet': 'second', 'score': 0.7},
+            {'dream_id': 'd1', 'snippet': 'first', 'score': 0.9, 'nsfw': true},
+            {
+              'dream_id': 'd2',
+              'snippet': 'second',
+              'score': 0.7,
+              'nsfw': false,
+            },
           ],
         };
       };
 
-      final results = await DreamService.search('flying', topK: 2);
+      final params = DreamSearchParams.defaults().copyWith(topK: 2);
+      final results = await DreamService.search('flying', params: params);
 
       expect(calls.single.name, 'search');
       expect(calls.single.data['query'], 'flying');
       expect(calls.single.data['top_k'], 2);
       expect(calls.single.data['mode'], 'indexed');
+      expect(calls.single.data['length_min_chars'], 0);
+      expect(calls.single.data['nsfw_filter'], 'all');
       expect(results, hasLength(2));
       expect(results.first, isA<SearchResult>());
       expect(results.first.dreamId, 'd1');
+      expect(results.first.isNsfw, isTrue);
+    });
+
+    test('search uses advanced params payload', () async {
+      invoker = (name, data) async {
+        calls.add(_Call(name, data));
+        return {'results': []};
+      };
+
+      final params = DreamSearchParams.defaults().copyWith(
+        mode: 'hybrid',
+        topK: 33,
+        lengthMinChars: 15,
+        lengthMaxChars: 900,
+        alpha: 0.25,
+        lexK: 80,
+        vecK: 44,
+        nsfwFilter: 'sfw_only',
+      );
+
+      await DreamService.search('moon', params: params);
+
+      final sent = calls.single.data;
+      expect(sent['mode'], 'hybrid');
+      expect(sent['top_k'], 33);
+      expect(sent['length_min_chars'], 15);
+      expect(sent['length_max_chars'], 900);
+      expect(sent['alpha'], 0.25);
+      expect(sent['lex_k'], 80);
+      expect(sent['vec_k'], 44);
+      expect(sent['nsfw_filter'], 'sfw_only');
     });
 
     test('search handles empty results', () async {
@@ -114,6 +154,17 @@ void main() {
       final result = await DreamService.getDream('id-2');
       expect(calls.single.name, 'get_dream');
       expect(result['text'], 'dream body');
+    });
+
+    test('getDream returns dream nsfw metadata', () async {
+      invoker = (name, data) async {
+        calls.add(_Call(name, data));
+        return {'dream_id': 'id-2', 'text': 'dream body', 'nsfw': true};
+      };
+
+      final result = await DreamService.getDream('id-2');
+      expect(calls.single.name, 'get_dream');
+      expect(result['nsfw'], true);
     });
 
     test('updateDream returns success', () async {

@@ -15,6 +15,7 @@ void main() {
       expect(result.dreamId, equals('550e8400-e29b-41d4-a716-446655440000'));
       expect(result.score, equals(2.5));
       expect(result.snippet, equals('I was flying over mountains...'));
+      expect(result.isNsfw, isFalse);
     });
 
     test('handles zero score', () {
@@ -69,11 +70,7 @@ void main() {
     });
 
     test('converts integer score to double', () {
-      final map = {
-        'dream_id': 'uuid-123',
-        'score': 5, // Integer instead of double
-        'snippet': 'Test',
-      };
+      final map = {'dream_id': 'uuid-123', 'score': 5, 'snippet': 'Test'};
 
       final result = SearchResult.fromMap(map);
       expect(result.score, equals(5.0));
@@ -113,11 +110,46 @@ void main() {
       expect(result.score, equals(3.75));
     });
 
+    test('falls back to hybrid_score', () {
+      final map = {
+        'dream_id': 'hybrid-id',
+        'hybrid_score': 0.42,
+        'snippet': 'hybrid result',
+      };
+
+      final result = SearchResult.fromMap(map);
+      expect(result.score, equals(0.42));
+    });
+
+    test('falls back to similarity score', () {
+      final map = {
+        'dream_id': 'vector-id',
+        'similarity': 0.88,
+        'snippet': 'vector result',
+      };
+
+      final result = SearchResult.fromMap(map);
+      expect(result.score, equals(0.88));
+    });
+
+    test('parses nsfw boolean', () {
+      final map = {
+        'dream_id': 'nsfw-id',
+        'score': 0.5,
+        'snippet': 'nsfw snippet',
+        'nsfw': true,
+      };
+
+      final result = SearchResult.fromMap(map);
+      expect(result.isNsfw, isTrue);
+    });
+
     test('toMap preserves round-trip values', () {
       final original = SearchResult(
         dreamId: 'round-trip-id',
         score: 2.25,
         snippet: 'Round trip snippet',
+        isNsfw: true,
       );
 
       final mapped = original.toMap();
@@ -126,6 +158,7 @@ void main() {
       expect(reconstructed.dreamId, equals(original.dreamId));
       expect(reconstructed.score, equals(original.score));
       expect(reconstructed.snippet, equals(original.snippet));
+      expect(reconstructed.isNsfw, equals(original.isNsfw));
     });
   });
 }

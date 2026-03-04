@@ -6,18 +6,24 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 import '../models/graph_node.dart';
 import '../services/dream_service.dart';
 import '../theme/colors.dart';
+import '../utils/dream_links.dart';
 import '../widgets/liquid_glass_container.dart';
+import '../widgets/hover_tap_surface.dart';
+import '../widgets/nsfw_badge.dart';
+import 'dream_detail_page.dart';
 
 class DreamGraphPage extends StatefulWidget {
   final String dreamId;
   final String initialSnippet;
   final String? searchQuery;
+  final bool initialIsNsfw;
 
   const DreamGraphPage({
     super.key,
     required this.dreamId,
     required this.initialSnippet,
     this.searchQuery,
+    this.initialIsNsfw = false,
   });
 
   @override
@@ -105,10 +111,14 @@ class _DreamGraphPageState extends State<DreamGraphPage>
       _nodes[i].velocity = (_nodes[i].velocity + forces[i]) * _damping;
       _nodes[i].position = _nodes[i].position + _nodes[i].velocity;
       _nodes[i].position = Offset(
-        _nodes[i].position.dx
-            .clamp(_nodes[i].radius, _canvasSize.width - _nodes[i].radius),
-        _nodes[i].position.dy
-            .clamp(_nodes[i].radius, _canvasSize.height - _nodes[i].radius),
+        _nodes[i].position.dx.clamp(
+          _nodes[i].radius,
+          _canvasSize.width - _nodes[i].radius,
+        ),
+        _nodes[i].position.dy.clamp(
+          _nodes[i].radius,
+          _canvasSize.height - _nodes[i].radius,
+        ),
       );
     }
 
@@ -136,8 +146,7 @@ class _DreamGraphPageState extends State<DreamGraphPage>
     final related = nodes.skip(1).toList();
     for (int i = 0; i < related.length; i++) {
       final angle = (2 * pi * i) / related.length;
-      related[i].position =
-          center + Offset(cos(angle) * 40, sin(angle) * 40);
+      related[i].position = center + Offset(cos(angle) * 40, sin(angle) * 40);
       related[i].velocity = Offset(
         cos(angle) * 60 + rng.nextDouble() * 10 - 5,
         sin(angle) * 60 + rng.nextDouble() * 10 - 5,
@@ -162,23 +171,30 @@ class _DreamGraphPageState extends State<DreamGraphPage>
 
     final rootNode = GraphNode(
       dreamId: dreamId,
-      snippet: initialSnippet,
+      snippet: (response['root_text'] ?? initialSnippet).toString(),
       similarity: 1.0,
       isRoot: true,
+      isNsfw: response['root_nsfw'] == true || widget.initialIsNsfw,
       position: const Offset(400, 400),
     );
 
-    final rawResults =
-        List<Map<String, dynamic>>.from(response['results'] ?? []);
+    final rawResults = List<Map<String, dynamic>>.from(
+      response['results'] ?? [],
+    );
     final relatedNodes = rawResults
-        .map((r) => GraphNode(
-              dreamId: r['dream_id'].toString(),
-              snippet: r['snippet'].toString(),
-              similarity: ((r['similarity'] as num?)?.toDouble() ?? 0.0)
-                  .clamp(0.0, 1.0),
-              isRoot: false,
-              position: const Offset(400, 400),
-            ))
+        .map(
+          (r) => GraphNode(
+            dreamId: r['dream_id'].toString(),
+            snippet: (r['text'] ?? r['snippet'] ?? '').toString(),
+            similarity: ((r['similarity'] as num?)?.toDouble() ?? 0.0).clamp(
+              0.0,
+              1.0,
+            ),
+            isRoot: false,
+            isNsfw: r['nsfw'] == true,
+            position: const Offset(400, 400),
+          ),
+        )
         .toList();
 
     final allNodes = [rootNode, ...relatedNodes];
@@ -229,23 +245,30 @@ class _DreamGraphPageState extends State<DreamGraphPage>
 
     final newRoot = GraphNode(
       dreamId: pivotNode.dreamId,
-      snippet: pivotNode.snippet,
+      snippet: (response['root_text'] ?? pivotNode.snippet).toString(),
       similarity: 1.0,
       isRoot: true,
+      isNsfw: response['root_nsfw'] == true || pivotNode.isNsfw,
       position: Offset(_canvasSize.width / 2, _canvasSize.height / 2),
     );
 
-    final rawResults =
-        List<Map<String, dynamic>>.from(response['results'] ?? []);
+    final rawResults = List<Map<String, dynamic>>.from(
+      response['results'] ?? [],
+    );
     final newRelated = rawResults
-        .map((r) => GraphNode(
-              dreamId: r['dream_id'].toString(),
-              snippet: r['snippet'].toString(),
-              similarity: ((r['similarity'] as num?)?.toDouble() ?? 0.0)
-                  .clamp(0.0, 1.0),
-              isRoot: false,
-              position: Offset(_canvasSize.width / 2, _canvasSize.height / 2),
-            ))
+        .map(
+          (r) => GraphNode(
+            dreamId: r['dream_id'].toString(),
+            snippet: (r['text'] ?? r['snippet'] ?? '').toString(),
+            similarity: ((r['similarity'] as num?)?.toDouble() ?? 0.0).clamp(
+              0.0,
+              1.0,
+            ),
+            isRoot: false,
+            isNsfw: r['nsfw'] == true,
+            position: Offset(_canvasSize.width / 2, _canvasSize.height / 2),
+          ),
+        )
         .toList();
 
     final newNodes = [newRoot, ...newRelated];
@@ -308,10 +331,14 @@ class _DreamGraphPageState extends State<DreamGraphPage>
   void _handlePanUpdate(DragUpdateDetails details) {
     if (_draggedNode == null) return;
     _draggedNode!.position = Offset(
-      (_draggedNode!.position.dx + details.delta.dx)
-          .clamp(_draggedNode!.radius, _canvasSize.width - _draggedNode!.radius),
-      (_draggedNode!.position.dy + details.delta.dy)
-          .clamp(_draggedNode!.radius, _canvasSize.height - _draggedNode!.radius),
+      (_draggedNode!.position.dx + details.delta.dx).clamp(
+        _draggedNode!.radius,
+        _canvasSize.width - _draggedNode!.radius,
+      ),
+      (_draggedNode!.position.dy + details.delta.dy).clamp(
+        _draggedNode!.radius,
+        _canvasSize.height - _draggedNode!.radius,
+      ),
     );
   }
 
@@ -348,8 +375,7 @@ class _DreamGraphPageState extends State<DreamGraphPage>
       context: context,
       builder: (_) => Dialog(
         backgroundColor: Colors.transparent,
-        insetPadding:
-            const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
         child: LiquidGlassContainer(
           blur: 20.0,
           backgroundColor: DreamscapeColors.glassDark,
@@ -362,25 +388,32 @@ class _DreamGraphPageState extends State<DreamGraphPage>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(children: [
-                  Icon(Icons.psychology_rounded,
-                      color: DreamscapeColors.pinkOrchid, size: 20),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Dream Analysis',
-                    style: GoogleFonts.poppins(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                      color: DreamscapeColors.textPrimary,
+                Row(
+                  children: [
+                    Icon(
+                      Icons.psychology_rounded,
+                      color: DreamscapeColors.pinkOrchid,
+                      size: 20,
                     ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    icon: Icon(Icons.close_rounded,
-                        color: DreamscapeColors.textSecondary),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ]),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Dream Analysis',
+                      style: GoogleFonts.poppins(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                        color: DreamscapeColors.textPrimary,
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      icon: Icon(
+                        Icons.close_rounded,
+                        color: DreamscapeColors.textSecondary,
+                      ),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 16),
                 Expanded(
                   child: SingleChildScrollView(
@@ -388,20 +421,24 @@ class _DreamGraphPageState extends State<DreamGraphPage>
                       data: analysis,
                       styleSheet: MarkdownStyleSheet(
                         p: GoogleFonts.inter(
-                            fontSize: 14,
-                            height: 1.6,
-                            color: DreamscapeColors.textPrimary),
+                          fontSize: 14,
+                          height: 1.6,
+                          color: DreamscapeColors.textPrimary,
+                        ),
                         h2: GoogleFonts.poppins(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: DreamscapeColors.pinkOrchid),
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: DreamscapeColors.pinkOrchid,
+                        ),
                         h3: GoogleFonts.poppins(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: DreamscapeColors.lilac),
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: DreamscapeColors.lilac,
+                        ),
                         listBullet: GoogleFonts.inter(
-                            fontSize: 14,
-                            color: DreamscapeColors.amethystSmoke),
+                          fontSize: 14,
+                          color: DreamscapeColors.amethystSmoke,
+                        ),
                       ),
                     ),
                   ),
@@ -411,9 +448,10 @@ class _DreamGraphPageState extends State<DreamGraphPage>
                   Text(
                     disclaimer,
                     style: GoogleFonts.inter(
-                        fontSize: 11,
-                        color: DreamscapeColors.textTertiary,
-                        fontStyle: FontStyle.italic),
+                      fontSize: 11,
+                      color: DreamscapeColors.textTertiary,
+                      fontStyle: FontStyle.italic,
+                    ),
                   ),
                 ],
               ],
@@ -429,15 +467,21 @@ class _DreamGraphPageState extends State<DreamGraphPage>
       context: context,
       builder: (_) => AlertDialog(
         backgroundColor: DreamscapeColors.surfaceDark,
-        title: Text('Error',
-            style: TextStyle(color: DreamscapeColors.textPrimary)),
-        content: Text(message,
-            style: TextStyle(color: DreamscapeColors.textSecondary)),
+        title: Text(
+          'Error',
+          style: TextStyle(color: DreamscapeColors.textPrimary),
+        ),
+        content: Text(
+          message,
+          style: TextStyle(color: DreamscapeColors.textSecondary),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: Text('OK',
-                style: TextStyle(color: DreamscapeColors.pinkOrchid)),
+            child: Text(
+              'OK',
+              style: TextStyle(color: DreamscapeColors.pinkOrchid),
+            ),
           ),
         ],
       ),
@@ -456,20 +500,13 @@ class _DreamGraphPageState extends State<DreamGraphPage>
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              DreamscapeColors.background,
-              DreamscapeColors.surfaceDark,
-            ],
+            colors: [DreamscapeColors.background, DreamscapeColors.surfaceDark],
           ),
         ),
         child: Stack(
           children: [
             // Back button
-            Positioned(
-              top: topPad + 12,
-              left: 16,
-              child: _buildBackButton(),
-            ),
+            Positioned(top: topPad + 12, left: 16, child: _buildBackButton()),
 
             // Title + search query subtitle
             Positioned(
@@ -506,10 +543,7 @@ class _DreamGraphPageState extends State<DreamGraphPage>
             ),
 
             // Main content
-            Positioned.fill(
-              top: topPad + 60,
-              child: _buildBody(),
-            ),
+            Positioned.fill(top: topPad + 60, child: _buildBody()),
           ],
         ),
       ),
@@ -523,28 +557,32 @@ class _DreamGraphPageState extends State<DreamGraphPage>
     return Stack(
       children: [
         // Graph canvas
-        LayoutBuilder(builder: (context, constraints) {
-          final newSize = Size(constraints.maxWidth, constraints.maxHeight);
-          if (_canvasSize != newSize) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted && _canvasSize != newSize) {
-                setState(() => _canvasSize = newSize);
-              }
-            });
-          }
-          return GestureDetector(
-            onTapDown: _handleTapDown,
-            onTap: _handleTap,
-            onPanStart: _handlePanStart,
-            onPanUpdate: _handlePanUpdate,
-            onPanEnd: _handlePanEnd,
-            child: CustomPaint(
-              painter:
-                  _GraphPainter(nodes: _nodes, selectedNode: _selectedNode),
-              size: newSize,
-            ),
-          );
-        }),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final newSize = Size(constraints.maxWidth, constraints.maxHeight);
+            if (_canvasSize != newSize) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _canvasSize != newSize) {
+                  setState(() => _canvasSize = newSize);
+                }
+              });
+            }
+            return GestureDetector(
+              onTapDown: _handleTapDown,
+              onTap: _handleTap,
+              onPanStart: _handlePanStart,
+              onPanUpdate: _handlePanUpdate,
+              onPanEnd: _handlePanEnd,
+              child: CustomPaint(
+                painter: _GraphPainter(
+                  nodes: _nodes,
+                  selectedNode: _selectedNode,
+                ),
+                size: newSize,
+              ),
+            );
+          },
+        ),
 
         // Side detail panel
         Positioned(
@@ -563,9 +601,7 @@ class _DreamGraphPageState extends State<DreamGraphPage>
 
         // Pivot loading overlay
         if (_isPivoting)
-          Positioned.fill(
-            child: _buildLoadingState(overlay: true),
-          ),
+          Positioned.fill(child: _buildLoadingState(overlay: true)),
       ],
     );
   }
@@ -607,14 +643,19 @@ class _DreamGraphPageState extends State<DreamGraphPage>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.error_outline_rounded,
-                color: DreamscapeColors.pinkOrchid, size: 36),
+            Icon(
+              Icons.error_outline_rounded,
+              color: DreamscapeColors.pinkOrchid,
+              size: 36,
+            ),
             const SizedBox(height: 16),
             Text(
               _error ?? 'Unknown error',
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(
-                  fontSize: 14, color: DreamscapeColors.textSecondary),
+                fontSize: 14,
+                color: DreamscapeColors.textSecondary,
+              ),
             ),
             const SizedBox(height: 20),
             _buildActionButton(
@@ -636,32 +677,33 @@ class _DreamGraphPageState extends State<DreamGraphPage>
 
   // ── Back button ───────────────────────────────────────────────────────────────
   Widget _buildBackButton() {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: () => Navigator.pop(context),
-        child: LiquidGlassContainer(
-          blur: 16,
-          backgroundColor: DreamscapeColors.glassDark,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: DreamscapeColors.borderSubtle),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.arrow_back_ios_new_rounded,
-                  size: 14, color: DreamscapeColors.textSecondary),
-              const SizedBox(width: 6),
-              Text(
-                'Back',
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: DreamscapeColors.textSecondary,
-                ),
+    return HoverTapSurface(
+      onTap: () => Navigator.pop(context),
+      borderRadius: BorderRadius.circular(12),
+      child: LiquidGlassContainer(
+        blur: 16,
+        backgroundColor: DreamscapeColors.glassDark,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: DreamscapeColors.borderSubtle),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.arrow_back_ios_new_rounded,
+              size: 14,
+              color: DreamscapeColors.textSecondary,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              'Back',
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: DreamscapeColors.textSecondary,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -688,44 +730,59 @@ class _DreamGraphPageState extends State<DreamGraphPage>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Header
-            Row(children: [
-              Icon(Icons.nights_stay_rounded,
-                  color: DreamscapeColors.pinkOrchid, size: 18),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Dream ${node.shortId}',
-                  style: GoogleFonts.inter(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: DreamscapeColors.textPrimary,
-                  ),
-                  overflow: TextOverflow.ellipsis,
+            Row(
+              children: [
+                Icon(
+                  Icons.nights_stay_rounded,
+                  color: DreamscapeColors.pinkOrchid,
+                  size: 18,
                 ),
-              ),
-              GestureDetector(
-                onTap: () => setState(() {
-                  _selectedNode = null;
-                  _isAnalysing = false;
-                }),
-                child: Icon(Icons.close_rounded,
-                    color: DreamscapeColors.textSecondary, size: 18),
-              ),
-            ]),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Dream ${node.shortId}',
+                    style: GoogleFonts.inter(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: DreamscapeColors.textPrimary,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (node.isNsfw) ...[
+                  const SizedBox(width: 8),
+                  const NsfwBadge(size: 22),
+                ],
+                HoverTapSurface(
+                  onTap: () => setState(() {
+                    _selectedNode = null;
+                    _isAnalysing = false;
+                  }),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Icon(
+                    Icons.close_rounded,
+                    color: DreamscapeColors.textSecondary,
+                    size: 18,
+                  ),
+                ),
+              ],
+            ),
 
             const SizedBox(height: 12),
 
             // Similarity badge (hidden for root node)
             if (!node.isRoot)
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: DreamscapeColors.dustyGrape.withValues(alpha: 0.3),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                      color:
-                          DreamscapeColors.lilac.withValues(alpha: 0.3)),
+                    color: DreamscapeColors.lilac.withValues(alpha: 0.3),
+                  ),
                 ),
                 child: Text(
                   '${(node.similarity * 100).toStringAsFixed(1)}% similar',
@@ -772,9 +829,40 @@ class _DreamGraphPageState extends State<DreamGraphPage>
                         color: DreamscapeColors.amethystSmoke,
                       ),
                     )
-                  : Icon(Icons.psychology_rounded,
-                      size: 16, color: DreamscapeColors.amethystSmoke),
+                  : Icon(
+                      Icons.psychology_rounded,
+                      size: 16,
+                      color: DreamscapeColors.amethystSmoke,
+                    ),
               onTap: _isAnalysing ? null : _analyseSelectedNode,
+            ),
+            const SizedBox(height: 10),
+            _buildActionButton(
+              label: 'Open dream',
+              color: DreamscapeColors.lilac,
+              icon: Icon(
+                Icons.open_in_new,
+                size: 16,
+                color: DreamscapeColors.lilac,
+              ),
+              onTap: () => Navigator.of(context).pushNamed(
+                '/dream/${node.dreamId}',
+                arguments: DreamDetailPageArgs(
+                  initialText: node.snippet,
+                  initialNsfw: node.isNsfw,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            _buildActionButton(
+              label: 'Share',
+              color: DreamscapeColors.dustyGrape,
+              icon: Icon(
+                Icons.share,
+                size: 16,
+                color: DreamscapeColors.dustyGrape,
+              ),
+              onTap: () => shareDreamLink(context, node.dreamId),
             ),
 
             // Explore → pivot button (hidden for root node)
@@ -783,8 +871,11 @@ class _DreamGraphPageState extends State<DreamGraphPage>
               _buildActionButton(
                 label: 'Explore →',
                 color: DreamscapeColors.pinkOrchid,
-                icon: Icon(Icons.hub_outlined,
-                    size: 16, color: DreamscapeColors.pinkOrchid),
+                icon: Icon(
+                  Icons.hub_outlined,
+                  size: 16,
+                  color: DreamscapeColors.pinkOrchid,
+                ),
                 onTap: _isPivoting ? null : () => _pivotToNode(node),
               ),
             ],
@@ -800,37 +891,32 @@ class _DreamGraphPageState extends State<DreamGraphPage>
     Widget? icon,
     VoidCallback? onTap,
   }) {
-    return MouseRegion(
-      cursor: onTap != null
-          ? SystemMouseCursors.click
-          : SystemMouseCursors.forbidden,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Opacity(
-          opacity: onTap != null ? 1.0 : 0.5,
-          child: Container(
-            width: double.infinity,
-            padding:
-                const EdgeInsets.symmetric(vertical: 11, horizontal: 16),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: color.withValues(alpha: 0.35)),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (icon != null) ...[icon, const SizedBox(width: 8)],
-                Text(
-                  label,
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: color,
-                  ),
+    return HoverTapSurface(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Opacity(
+        opacity: onTap != null ? 1.0 : 0.5,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 16),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: color.withValues(alpha: 0.35)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (icon != null) ...[icon, const SizedBox(width: 8)],
+              Text(
+                label,
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: color,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -856,8 +942,10 @@ class _PulsingGlowCircleState extends State<_PulsingGlowCircle>
       vsync: this,
       duration: const Duration(milliseconds: 900),
     )..repeat(reverse: true);
-    _anim = Tween<double>(begin: 0.35, end: 1.0)
-        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
+    _anim = Tween<double>(
+      begin: 0.35,
+      end: 1.0,
+    ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
   }
 
   @override
@@ -925,7 +1013,8 @@ class _GraphPainter extends CustomPainter {
         node.position,
         Paint()
           ..shader = gradient.createShader(
-              Rect.fromPoints(root.position, node.position))
+            Rect.fromPoints(root.position, node.position),
+          )
           ..strokeWidth = 1.5 + node.similarity * 1.5
           ..style = PaintingStyle.stroke
           ..strokeCap = StrokeCap.round,
@@ -952,8 +1041,9 @@ class _GraphPainter extends CustomPainter {
       pos,
       r + 8,
       Paint()
-        ..color = DreamscapeColors.amethystSmoke
-            .withValues(alpha: node.similarity * opacity * 0.22)
+        ..color = DreamscapeColors.amethystSmoke.withValues(
+          alpha: node.similarity * opacity * 0.22,
+        )
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
     );
 
@@ -962,8 +1052,9 @@ class _GraphPainter extends CustomPainter {
       pos,
       r,
       Paint()
-        ..color = DreamscapeColors.dustyGrape
-            .withValues(alpha: (0.45 + node.similarity * 0.45) * opacity),
+        ..color = DreamscapeColors.dustyGrape.withValues(
+          alpha: (0.45 + node.similarity * 0.45) * opacity,
+        ),
     );
 
     // Selection ring
@@ -972,8 +1063,9 @@ class _GraphPainter extends CustomPainter {
         pos,
         r + 3,
         Paint()
-          ..color =
-              DreamscapeColors.pinkOrchid.withValues(alpha: opacity * 0.85)
+          ..color = DreamscapeColors.pinkOrchid.withValues(
+            alpha: opacity * 0.85,
+          )
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.0,
       );
@@ -1002,8 +1094,7 @@ class _GraphPainter extends CustomPainter {
       pos,
       r + 18,
       Paint()
-        ..color =
-            DreamscapeColors.pinkOrchid.withValues(alpha: opacity * 0.3)
+        ..color = DreamscapeColors.pinkOrchid.withValues(alpha: opacity * 0.3)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22),
     );
 
@@ -1012,8 +1103,7 @@ class _GraphPainter extends CustomPainter {
       pos,
       r,
       Paint()
-        ..color =
-            DreamscapeColors.pinkOrchid.withValues(alpha: opacity * 0.95),
+        ..color = DreamscapeColors.pinkOrchid.withValues(alpha: opacity * 0.95),
     );
 
     // Inner highlight
