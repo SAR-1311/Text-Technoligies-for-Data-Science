@@ -32,7 +32,7 @@ class SearchResult {
     return SearchResult(
       dreamId: id,
       score: score,
-      snippet: (map['snippet'] ?? map['text'] ?? '').toString(),
+      snippet: (map['snippet'] ?? map['text'] ?? map['content'] ?? '').toString(),
       isNsfw: map['nsfw'] == true,
     );
   }

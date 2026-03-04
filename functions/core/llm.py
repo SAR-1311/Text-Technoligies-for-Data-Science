@@ -27,7 +27,7 @@ def embed_txt(text: str):
     result = client.models.embed_content(
         model="gemini-embedding-001",
         contents=text,
-        config=types.EmbedContentConfig(output_dimensionality=768)
+        config=types.EmbedContentConfig(output_dimensionality=768,task_type="SEMANTIC_SIMILARITY")
     )
     vec = np.array(result.embeddings[0].values, dtype=np.float32)
     norm = np.linalg.norm(vec)
@@ -58,7 +58,7 @@ def embed_dreams(dreams: list[Dream], batch_size: int = 50) -> list[list[float]]
         result = client.models.embed_content(
             model="gemini-embedding-001",
             contents=batch,
-            config=types.EmbedContentConfig(output_dimensionality=768)
+            config=types.EmbedContentConfig(output_dimensionality=768,task_type="SEMANTIC_SIMILARITY")
         )
 
         # Extract the embeddings

@@ -36,15 +36,14 @@ class SearchParams:
         bm25_batch_size: int = 1000,
         lex_k: int = 50,
         vec_k: int = 50,
-        alpha: float = 0.5,
+        alpha: float = 0.7,
         query_vec_str: str | None = None,
         mode: str | None = None,
-        length_min_chars: int = 0,
+        length_min_chars: int = 10,
         length_max_chars: int | None = None,
         nsfw_filter: str = "all",
         enable_seqscan: bool = True,
         rrf_k: int=60,
-        rrf_a: float=0.5,
     ):
         self.query = query
         self.table = table
@@ -70,7 +69,6 @@ class SearchParams:
         self.nsfw_filter = _validate_nsfw_filter(nsfw_filter)
         self.enable_seqscan = validate_bool(enable_seqscan)
         self.rrf_k = rrf_k
-        self.rrf_a = rrf_a
 
     @classmethod
     def wrappa(cls, m: dict) -> "SearchParams":
@@ -96,7 +94,6 @@ class SearchParams:
             nsfw_filter=str(m.get("nsfw_filter", "all")),
             enable_seqscan=validate_bool(m.get("enable_seqscan", True)),
             rrf_k=int(m.get("rrf_k", 60)),
-            rrf_a=float(m.get("rrf_a", 0.5)),
         )
 
 
@@ -541,7 +538,7 @@ def hybrid_search_rrf(search_params: SearchParams) -> Dict[str, Any]:
     top_k = search_params.top_k
     lex_k = search_params.lex_k
     vec_k = search_params.vec_k
-    rrf_a = search_params.rrf_a
+    alpha = search_params.alpha
     rrf_k = max(1, int(search_params.rrf_k))
     length_min_chars = search_params.length_min_chars
     length_max_chars = search_params.length_max_chars
@@ -551,7 +548,7 @@ def hybrid_search_rrf(search_params: SearchParams) -> Dict[str, Any]:
         "method": "hybrid-rrf",
         "query": query,
         "rrf_k": rrf_k,
-        "rrf_a": rrf_a,
+        "alpha": alpha,
         "results": [],
         "length_min_chars": length_min_chars,
         "length_max_chars": length_max_chars,
@@ -613,8 +610,8 @@ def hybrid_search_rrf(search_params: SearchParams) -> Dict[str, Any]:
         rrf_results: List[Dict[str, Any]] = []
 
         for dream_id in merged_ids:
-            lex_rrf_part = rrf_a * (1.0 / (rrf_k + lex_rank[dream_id])) if dream_id in lex_rank else 0
-            vec_rrf_part = (1.0 - rrf_a) * (1.0 / (rrf_k + vec_rank[dream_id])) if dream_id in vec_rank else 0
+            lex_rrf_part = alpha * (1.0 / (rrf_k + lex_rank[dream_id])) if dream_id in lex_rank else 0
+            vec_rrf_part = (1.0 - alpha) * (1.0 / (rrf_k + vec_rank[dream_id])) if dream_id in vec_rank else 0
             rrf_score = lex_rrf_part + vec_rrf_part
 
             lex_hit = lex_id_doc.get(dream_id, {})
@@ -633,7 +630,7 @@ def hybrid_search_rrf(search_params: SearchParams) -> Dict[str, Any]:
                     "lex_rank": lex_rank.get(dream_id),
                     "vec_rank": vec_rank.get(dream_id),
                     "lex_score": float(lex_hit.get("score", 0.0)) if lex_hit else 0.0,
-                    "semantic_similarity": float(vec_hit.get("similarity", 0.0)) if vec_hit else 0.0,
+                    "semantic_similarity": float(vec_hit.get("semantic_similarity", 0.0)) if vec_hit else 0.0,
                 }
             )
 
@@ -649,12 +646,124 @@ def hybrid_search_rrf(search_params: SearchParams) -> Dict[str, Any]:
     return final_results    
 
 
+def hybrid_search_rerank(search_params: SearchParams) -> Dict[str, Any]:
+    query = search_params.query
+    table = search_params.table
+    top_k = search_params.top_k
+    lex_k = max(search_params.lex_k, top_k)
+    alpha = search_params.alpha
+    length_min_chars = search_params.length_min_chars
+    length_max_chars = search_params.length_max_chars
+    enable_seqscan = search_params.enable_seqscan
+
+    final_results: Dict[str, Any] = {
+        "method": "hybrid-rerank",
+        "query": query,
+        "alpha": alpha,
+        "results": [],
+        "length_min_chars": length_min_chars,
+        "length_max_chars": length_max_chars,
+        "enable_seqscan": enable_seqscan,
+        "error": None,
+    }
+
+    try:
+        t_embed_0 = time()
+        search_params = validateVectuh(search_params)
+        time_embed = time() - t_embed_0
+
+        lexical_params = SearchParams(
+            query=query,
+            table=table,
+            top_k=lex_k,
+            drop_stopwords=search_params.drop_stopwords,
+            length_min_chars=length_min_chars,
+            length_max_chars=length_max_chars,
+            nsfw_filter=search_params.nsfw_filter,
+            enable_seqscan=enable_seqscan,
+        )
+
+        t_lex_0 = time()
+        lexical_hits = bm25_search_indexed(lexical_params).get("results", []) or []
+        time_lex = time() - t_lex_0
+
+        if not lexical_hits:
+            final_results["time_embed"] = time_embed
+            final_results["time_lex"] = time_lex
+            final_results["time_vec"] = 0.0
+            return final_results
+
+
+        found_lex_ids: List[str] = [str(hit["dream_id"]) for hit in lexical_hits]
+
+        t_vec_0 = time()
+        sim_by_id: Dict[str, float] = {}
+
+        with db_cursor() as cur:
+            cur.execute(f"SET enable_seqscan = {'on' if enable_seqscan else 'off'};")
+            cur.execute(
+                f"""
+                SELECT
+                    CAST(dream_id AS text) AS dream_id,
+                    1 - (embedding <=> %s) AS similarity
+                FROM {table}
+                WHERE embedding IS NOT NULL
+                  AND CAST(dream_id AS text) = ANY(%s);
+                """,
+                (search_params.query_vec_str, found_lex_ids),
+            )
+
+            for dream_id, similarity in cur.fetchall():
+                sim = float(similarity) if similarity is not None else 0.0
+                sim_by_id[str(dream_id)] = max(0.0, min(1.0, sim))
+
+        time_vec = time() - t_vec_0
+
+        max_lex_score = max((float(hit.get("score", 0.0)) for hit in lexical_hits), default=1.0) or 1.0
+
+        reranked_results: List[Dict[str, Any]] = []
+        for rank, hit in enumerate(lexical_hits, start=1):
+            dream_id = str(hit["dream_id"])
+            lex_raw = float(hit.get("score", 0.0))
+            lex_norm = lex_raw / max_lex_score
+            vec_sim = sim_by_id.get(dream_id, 0.0)
+
+            rerank_score = alpha * lex_norm + (1.0 - alpha) * vec_sim
+
+            reranked_results.append(
+                {
+                    "dream_id": dream_id,
+                    "rerank_score": rerank_score,
+                    "score": rerank_score,
+                    "snippet": hit.get("snippet", ""),
+                    "nsfw": bool(hit.get("nsfw", False)),
+                    "lex_rank": rank,
+                    "lex_score": lex_raw,
+                    "semantic_similarity": vec_sim,
+                }
+            )
+
+        reranked_results.sort(key=lambda x: (-x["rerank_score"], x["lex_rank"]))
+
+        final_results["results"] = reranked_results[:top_k]
+        final_results["time_embed"] = time_embed
+        final_results["time_lex"] = time_lex
+        final_results["time_vec"] = time_vec
+
+    except Exception as e:
+        final_results["error"] = str(e)
+
+    return final_results
+
+
 SEARCH_MODES = {
     "indexed": bm25_search_indexed,
     "vector": vector_search,
     "hybrid": hybrid_search,
     "rrf": hybrid_search_rrf,
+    "rerank": hybrid_search_rerank,
 }   
+
 
 
 if __name__ == "__main__":

@@ -168,6 +168,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
         double alpha = _searchParams.alpha;
         double lexK = _searchParams.lexK.toDouble();
         double vecK = _searchParams.vecK.toDouble();
+        double rrf_k = _searchParams.rrf_k.toDouble();
 
         double lengthMin = _searchParams.lengthMinChars
             .toDouble()
@@ -244,25 +245,17 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                             DropdownMenuItem(
                               value: 'indexed',
                               child: Text(
-                                'Indexed (default)',
+                                'Lexical',
                                 style: TextStyle(
                                   color: DreamscapeColors.textPrimary,
                                 ),
                               ),
                             ),
-                            // DropdownMenuItem(
-                            //   value: 'full_scan',
-                            //   child: Text(
-                            //     'Full scan BM25',
-                            //     style: TextStyle(
-                            //         color: DreamscapeColors.textPrimary
-                            //     ),
-                            //   ),
-                            // ),
+
                             DropdownMenuItem(
                               value: 'vector',
                               child: Text(
-                                'Vector similarity',
+                                'Semantic Similarity (Vector)',
                                 style: TextStyle(
                                   color: DreamscapeColors.textPrimary,
                                 ),
@@ -271,7 +264,25 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                             DropdownMenuItem(
                               value: 'hybrid',
                               child: Text(
-                                'Hybrid (lexical + vector)',
+                                'Hybrid - Weighted (Lexical + Vector)',
+                                style: TextStyle(
+                                  color: DreamscapeColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            DropdownMenuItem(
+                              value: 'rrf',
+                              child: Text(
+                                'Hybrid - RRF (Lexical + Vector)',
+                                style: TextStyle(
+                                  color: DreamscapeColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            DropdownMenuItem(
+                              value: 'rerank',
+                              child: Text(
+                                'Hybrid - Rerank (Lexical -> Vector) (Default)',
                                 style: TextStyle(
                                   color: DreamscapeColors.textPrimary,
                                 ),
@@ -282,10 +293,50 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                             if (value == null) return;
                             setModalState(() {
                               mode = value;
+                              // Build temp params from current modal state
+                              final current = DreamSearchParams(
+                                mode: mode,
+                                topK: topK.round(),
+                                lengthMinChars: lengthMin.round(),
+                                lengthMaxChars:
+                                    lengthMax.round() >= _sliderMaxLength
+                                    ? null
+                                    : lengthMax.round(),
+                                alpha: alpha,
+                                lexK: lexK.round(),
+                                vecK: vecK.round(),
+                                nsfwFilter: nsfwFilter,
+                                rrf_k: rrf_k.round(),
+                              );
+
+                              // Apply mode preset
+                              final updated =
+                                  DreamSearchParams.withModeDefaults(
+                                    value,
+                                    base: current,
+                                  );
+
+                              // Push values back into modal controls
+                              alpha = updated.alpha;
+                              lexK = updated.lexK.toDouble();
+                              vecK = updated.vecK.toDouble();
+                              rrf_k = updated.rrf_k.toDouble();
+
+                              lengthMin = updated.lengthMinChars.toDouble();
                             });
                           },
                         ),
-                        const SizedBox(height: 20),
+
+                        const SizedBox(height: 16),
+                        Text(
+                          'General Settings',
+                          style: GoogleFonts.inter(
+                            color: DreamscapeColors.amethystSmoke,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+
                         _SliderLabel(
                           label: 'Top K',
                           value: topK.round().toString(),
@@ -311,7 +362,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                           values: RangeValues(lengthMin, lengthMax),
                           min: 0,
                           max: _sliderMaxLength.toDouble(),
-                          divisions: _sliderMaxLength ~/ 100,
+                          divisions: _sliderMaxLength ~/ 25,
                           onChanged: (values) {
                             setModalState(() {
                               lengthMin = values.start;
@@ -320,6 +371,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                           },
                         ),
                         const SizedBox(height: 12),
+
                         Text(
                           'NSFW filter',
                           style: GoogleFonts.inter(
@@ -374,24 +426,20 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                             });
                           },
                         ),
-                        const SizedBox(height: 20),
-                        _SliderLabel(
-                          label: 'Hybrid alpha',
-                          value: alpha.toStringAsFixed(2),
+
+                        const SizedBox(height: 16),
+                        Text(
+                          'Advanced Search Settings',
+                          style: GoogleFonts.inter(
+                            color: DreamscapeColors.amethystSmoke,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                        Slider(
-                          value: alpha,
-                          min: 0,
-                          max: 1,
-                          divisions: 100,
-                          onChanged: (value) {
-                            setModalState(() {
-                              alpha = value;
-                            });
-                          },
-                        ),
+                        const SizedBox(height: 16),
+
                         _SliderLabel(
-                          label: 'Hybrid lexical pool (lex_k)',
+                          label:
+                              'Hybrid Search: lexical search pool size (lex_k)',
                           value: lexK.round().toString(),
                         ),
                         Slider(
@@ -405,8 +453,10 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                             });
                           },
                         ),
+
                         _SliderLabel(
-                          label: 'Hybrid vector pool (vec_k)',
+                          label:
+                              'Hybrid Search: vector search pool size (vec_k)',
                           value: vecK.round().toString(),
                         ),
                         Slider(
@@ -420,7 +470,38 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                             });
                           },
                         ),
-                        const SizedBox(height: 24),
+
+                        _SliderLabel(
+                          label: 'Hybrid Search: alpha (lex weight)',
+                          value: alpha.toStringAsFixed(2),
+                        ),
+                        Slider(
+                          value: alpha,
+                          min: 0,
+                          max: 1,
+                          divisions: 100,
+                          onChanged: (value) {
+                            setModalState(() {
+                              alpha = value;
+                            });
+                          },
+                        ),
+
+                        _SliderLabel(
+                          label: 'Hybrid Search (RRF): k',
+                          value: rrf_k.toStringAsFixed(0),
+                        ),
+                        Slider(
+                          value: rrf_k,
+                          min: 1,
+                          max: 100,
+                          divisions: 100,
+                          onChanged: (value) {
+                            setModalState(() {
+                              rrf_k = value;
+                            });
+                          },
+                        ),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
@@ -447,6 +528,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
                                     lexK: lexK.round().clamp(1, 200).toInt(),
                                     vecK: vecK.round().clamp(1, 200).toInt(),
                                     nsfwFilter: nsfwFilter,
+                                    rrf_k: rrf_k.round().clamp(1, 100).toInt(),
                                   ),
                                 );
                               },
@@ -553,6 +635,16 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
             children: [
               _buildLogo(size: 82),
               const SizedBox(height: 20),
+              // if (_loadingCount)
+              //   Text(
+              //     '... dreams searchable',
+              //     style: GoogleFonts.inter(
+              //       fontSize: 15,
+              //       color: DreamscapeColors.textSecondary,
+              //       fontWeight: FontWeight.w400,
+              //       letterSpacing: 0.5,
+              //     ),
+              //   ),
               if (!_loadingCount)
                 Text(
                   '$_dreamCount dreams searchable',
@@ -580,7 +672,7 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
     final maxLabel = _searchParams.lengthMaxChars?.toString() ?? 'No max';
 
     return Text(
-      '${_searchParams.mode} • top_k=${_searchParams.topK} • len=${_searchParams.lengthMinChars}-$maxLabel • ${_searchParams.nsfwFilter}',
+      '${_searchParams.mode} • top_k=${_searchParams.topK} • len=${_searchParams.lengthMinChars}~$maxLabel • ${_searchParams.nsfwFilter}',
       style: GoogleFonts.inter(
         color: DreamscapeColors.textTertiary,
         fontSize: 12,
@@ -913,88 +1005,11 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
             blurRadius: 24,
             offset: const Offset(0, 8),
           ),
-<<<<<<< HEAD
-          const SizedBox(height: 16),
-          GestureDetector(
-            onTap: () => _showDreamDetail(result),
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Dream ${_shortId(result.dreamId)}',
-                    style: GoogleFonts.inter(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                      color: DreamscapeColors.pinkOrchid,
-                      height: 1.3,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    result.snippet,
-                    style: GoogleFonts.inter(
-                      fontSize: 15,
-                      color: DreamscapeColors.textPrimary,
-                      height: 1.6,
-                      fontWeight: FontWeight.w400,
-                    ),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: DreamscapeColors.lilac.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: DreamscapeColors.lilac.withValues(alpha: 0.3),
-                    width: 1,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.star_rounded,
-                      size: 14,
-                      color: DreamscapeColors.lilac,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${_relativeScore(result).toStringAsFixed(0)}%',
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: DreamscapeColors.lilac,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              _buildGraphButton(result),
-              const SizedBox(width: 8),
-              _buildAnalyseButton(result),
-            ],
-=======
           BoxShadow(
             color: DreamscapeColors.glowPink,
             blurRadius: 32,
             spreadRadius: -8,
             offset: const Offset(0, 4),
->>>>>>> 371082e831f39c1f0ab8032acebabd49e7d89f2a
           ),
         ],
         child: Column(

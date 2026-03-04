@@ -52,6 +52,7 @@ class DreamService {
       throw Exception(data['error']);
     }
 
+
     final raw = List<Map<String, dynamic>>.from(data['results'] ?? const []);
     return raw.map(SearchResult.fromMap).toList();
   }
