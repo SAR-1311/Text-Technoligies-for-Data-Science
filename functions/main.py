@@ -347,9 +347,6 @@ def list_dreams(req: https_fn.CallableRequest):
 def search(req: https_fn.CallableRequest):
     # print("aseach fucnoin aisdhaoidhaoisdiaod")
     # return {"results": "hello"}
-    print(req)
-    print()
-    print(req.data)
     search_params = SearchParams.wrappa(req.data)
 
     search_mode = search_params.mode
@@ -384,6 +381,117 @@ def search_http(req: https_fn.Request):
     res_dict["runtime_seconds"] = run_time
 
     return res_dict
+
+@https_fn.on_request(region="europe-west3", memory=1024)
+def evaluate_search_queries(req: https_fn.Request):
+    try:
+
+        # 🔹 Queries and ground truth relevant dream IDs
+        GROUND_TRUTH = {
+            "ghost": ["1iqtlpd", "1ielqgg"],
+            "cave": ["1iqtlpd"],
+            "water": ["1abc123"]
+        }
+
+        # 🔹 Search modes available in your system
+        SEARCH_MODES = ["indexed", "vector", "hybrid", "rrf", "rerank"]
+
+        # 🔹 Your deployed search API
+        SEARCH_HTTP_BASE = "https://search-http-7erw6pbjoa-ey.a.run.app/"
+
+        TOP_K = 5
+
+        # 🔹 Total documents from your PostgreSQL cache
+        total_documents, _ = FirebaseDB.get_doc_db_count_cache()
+
+        results_summary = {}
+
+        for mode in SEARCH_MODES:
+
+            precision_scores = []
+            accuracy_scores = []
+            mrr_scores = []
+            last_retrieved = []
+
+            for query, relevant_ids in GROUND_TRUTH.items():
+
+                # 🔹 Alpha tuning based on your testing observation
+                alpha = None
+                if mode in ["hybrid", "rrf"]:
+                    alpha = 0.7
+                elif mode == "rerank":
+                    alpha = 0.2
+
+                params = {
+                    "query": query,
+                    "mode": mode
+                }
+
+                if alpha is not None:
+                    params["alpha"] = alpha
+
+                # 🔹 Call search API
+                url = SEARCH_HTTP_BASE + "?" + urlencode(params)
+
+                response = urlopen(url)
+                data = json.loads(response.read().decode())
+
+                retrieved_ids = []
+
+                # 🔹 Extract retrieved IDs
+                if isinstance(data, dict) and "results" in data:
+                    retrieved_ids = [
+                        r.get("id")
+                        for r in data["results"]
+                        if isinstance(r, dict) and "id" in r
+                    ][:TOP_K]
+
+                elif isinstance(data, list):
+                    retrieved_ids = [
+                        r.get("id")
+                        for r in data
+                        if isinstance(r, dict) and "id" in r
+                    ][:TOP_K]
+
+                last_retrieved = retrieved_ids
+
+                # 🔹 Confusion matrix
+                TP = len(set(retrieved_ids) & set(relevant_ids))
+                FP = len(set(retrieved_ids) - set(relevant_ids))
+                FN = len(set(relevant_ids) - set(retrieved_ids))
+                TN = total_documents - (TP + FP + FN)
+
+                # 🔹 Metrics
+                precision = TP / (TP + FP) if (TP + FP) > 0 else 0
+                accuracy = (TP + TN) / total_documents if total_documents > 0 else 0
+
+                rank = next(
+                    (i + 1 for i, doc_id in enumerate(retrieved_ids) if doc_id in relevant_ids),
+                    0
+                )
+
+                mrr = 1 / rank if rank > 0 else 0
+
+                precision_scores.append(precision)
+                accuracy_scores.append(accuracy)
+                mrr_scores.append(mrr)
+
+            # 🔹 Average across queries
+            results_summary[mode] = {
+                "Precision": round(sum(precision_scores) / len(precision_scores), 2),
+                "Accuracy": round(sum(accuracy_scores) / len(accuracy_scores), 2),
+                "MRR": round(sum(mrr_scores) / len(mrr_scores), 2),
+                "Retrieved_IDs": last_retrieved
+            }
+
+        # 🔹 Print results in console
+        print(json.dumps(results_summary, indent=2))
+
+        return results_summary
+
+    except Exception as e:
+        print({"error": str(e)})
+        return {"error": str(e)}
 
 
 # ---------------------------------------------------------------------
