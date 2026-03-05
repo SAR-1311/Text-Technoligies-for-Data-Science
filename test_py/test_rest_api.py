@@ -70,12 +70,15 @@ class TestBM25SearchAPI:
         """Test basic search returns results"""
         result = call_function('search', {
             'query': 'flying mountains',
-            'top_k': 10,
+            'batch_size': 10,
+            'offset': 0,
             'mode': 'indexed',
         })
         
         assert 'query' in result
         assert 'results' in result
+        assert 'has_more' in result
+        assert 'next_offset' in result
         assert result['query'] == 'flying mountains'
         assert isinstance(result['results'], list)
     
@@ -83,7 +86,8 @@ class TestBM25SearchAPI:
         """Test search returns ranked results"""
         result = call_function('search', {
             'query': 'dream',
-            'top_k': 5,
+            'batch_size': 5,
+            'offset': 0,
             'mode': 'indexed',
         })
         
@@ -101,21 +105,52 @@ class TestBM25SearchAPI:
         """Test search with empty query returns error"""
         result = call_function('search', {
             'query': '',
-            'top_k': 10,
+            'batch_size': 10,
+            'offset': 0,
             'mode': 'indexed',
         })
         
         assert 'error' in result
     
     def test_search_pagination(self):
-        """Test search respects top_k parameter"""
+        """Test search respects batch_size parameter"""
         result = call_function('search', {
             'query': 'dream',
-            'top_k': 3,
+            'batch_size': 3,
+            'offset': 0,
             'mode': 'indexed',
         })
         
         assert len(result['results']) <= 3
+
+    def test_search_top_k_alias(self):
+        """Test search still accepts top_k as batch_size alias"""
+        result = call_function('search', {
+            'query': 'dream',
+            'top_k': 4,
+            'offset': 0,
+            'mode': 'indexed',
+        })
+        assert len(result['results']) <= 4
+
+    def test_search_load_more_non_overlapping(self):
+        """Test two pages return non-overlapping IDs when data is stable"""
+        page_one = call_function('search', {
+            'query': 'dream',
+            'batch_size': 5,
+            'offset': 0,
+            'mode': 'indexed',
+        })
+        page_two = call_function('search', {
+            'query': 'dream',
+            'batch_size': 5,
+            'offset': 5,
+            'mode': 'indexed',
+        })
+
+        ids_one = {item['dream_id'] for item in page_one['results']}
+        ids_two = {item['dream_id'] for item in page_two['results']}
+        assert ids_one.isdisjoint(ids_two)
 
 
 @pytest.mark.integration
@@ -334,11 +369,11 @@ class TestDreamCountEndpoint:
 class TestErrorHandling:
     """Test error handling across all endpoints"""
     
-    def test_search_invalid_top_k(self):
-        """Test search with invalid top_k"""
+    def test_search_invalid_batch_size(self):
+        """Test search with invalid batch_size"""
         result = call_function('search', {
             'query': 'test',
-            'top_k': 101,  # Max is 100
+            'batch_size': 101,  # Max is 100
             'mode': 'indexed',
         })
         

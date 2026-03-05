@@ -350,7 +350,23 @@ def search(req: https_fn.CallableRequest):
     print(req)
     print()
     print(req.data)
-    search_params = SearchParams.wrappa(req.data)
+    payload = req.data or {}
+    raw_batch_size = payload.get("batch_size", payload.get("top_k", 20))
+    raw_offset = payload.get("offset", 0)
+    try:
+        batch_size = int(raw_batch_size)
+    except Exception:
+        return {"error": "batch_size must be an integer between 1 and 100."}
+    try:
+        offset = int(raw_offset)
+    except Exception:
+        return {"error": "offset must be a non-negative integer."}
+    if batch_size < 1 or batch_size > 100:
+        return {"error": "batch_size must be between 1 and 100."}
+    if offset < 0:
+        return {"error": "offset must be non-negative."}
+
+    search_params = SearchParams.wrappa(payload)
 
     search_mode = search_params.mode
     if search_mode not in SEARCH_MODES:
@@ -370,7 +386,23 @@ def search(req: https_fn.CallableRequest):
 
 @https_fn.on_request(region="europe-west3", memory=1024)
 def search_http(req: https_fn.Request):
-    search_params = SearchParams.wrappa(req.args)
+    payload = req.args
+    raw_batch_size = payload.get("batch_size", payload.get("top_k", 20))
+    raw_offset = payload.get("offset", 0)
+    try:
+        batch_size = int(raw_batch_size)
+    except Exception:
+        return https_fn.Response("batch_size must be an integer between 1 and 100.", status=400)
+    try:
+        offset = int(raw_offset)
+    except Exception:
+        return https_fn.Response("offset must be a non-negative integer.", status=400)
+    if batch_size < 1 or batch_size > 100:
+        return https_fn.Response("batch_size must be between 1 and 100.", status=400)
+    if offset < 0:
+        return https_fn.Response("offset must be non-negative.", status=400)
+
+    search_params = SearchParams.wrappa(payload)
 
     search_mode = search_params.mode
     if search_mode not in SEARCH_MODES:

@@ -42,19 +42,26 @@ void main() {
               'nsfw': false,
             },
           ],
+          'batch_size': 2,
+          'offset': 0,
+          'next_offset': 2,
+          'has_more': true,
         };
       };
 
-      final params = DreamSearchParams.defaults().copyWith(topK: 2);
-      final results = await DreamService.search('flying', params: params);
+      final params = DreamSearchParams.defaults().copyWith(batchSize: 2);
+      final page = await DreamService.search('flying', params: params);
+      final results = page.results;
 
       expect(calls.single.name, 'search');
       expect(calls.single.data['query'], 'flying');
-      expect(calls.single.data['top_k'], 2);
-      expect(calls.single.data['mode'], 'indexed');
-      expect(calls.single.data['length_min_chars'], 0);
+      expect(calls.single.data['batch_size'], 2);
+      expect(calls.single.data['mode'], 'rerank');
+      expect(calls.single.data['length_min_chars'], 20);
       expect(calls.single.data['nsfw_filter'], 'all');
       expect(results, hasLength(2));
+      expect(page.hasMore, isTrue);
+      expect(page.nextOffset, 2);
       expect(results.first, isA<SearchResult>());
       expect(results.first.dreamId, 'd1');
       expect(results.first.isNsfw, isTrue);
@@ -68,7 +75,7 @@ void main() {
 
       final params = DreamSearchParams.defaults().copyWith(
         mode: 'hybrid',
-        topK: 33,
+        batchSize: 33,
         lengthMinChars: 15,
         lengthMaxChars: 900,
         alpha: 0.25,
@@ -81,6 +88,7 @@ void main() {
 
       final sent = calls.single.data;
       expect(sent['mode'], 'hybrid');
+      expect(sent['batch_size'], 33);
       expect(sent['top_k'], 33);
       expect(sent['length_min_chars'], 15);
       expect(sent['length_max_chars'], 900);
@@ -96,8 +104,8 @@ void main() {
         return {'results': []};
       };
 
-      final results = await DreamService.search('none');
-      expect(results, isEmpty);
+      final page = await DreamService.search('none');
+      expect(page.results, isEmpty);
     });
 
     test('search throws on error', () async {

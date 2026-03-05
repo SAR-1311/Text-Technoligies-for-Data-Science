@@ -1,6 +1,6 @@
 class DreamSearchParams {
   final String mode;
-  final int topK;
+  final int batchSize;
   final int lengthMinChars;
   final int? lengthMaxChars;
   final double alpha;
@@ -11,7 +11,7 @@ class DreamSearchParams {
 
   const DreamSearchParams({
     required this.mode,
-    required this.topK,
+    required this.batchSize,
     required this.lengthMinChars,
     required this.lengthMaxChars,
     required this.alpha,
@@ -24,7 +24,7 @@ class DreamSearchParams {
   factory DreamSearchParams.defaults() {
     return const DreamSearchParams(
       mode: 'rerank',
-      topK: 20,
+      batchSize: 20,
       lengthMinChars: 20,
       lengthMaxChars: null,
       alpha: 0.2,
@@ -38,7 +38,7 @@ class DreamSearchParams {
 
   DreamSearchParams copyWith({
     String? mode,
-    int? topK,
+    int? batchSize,
     int? lengthMinChars,
     int? lengthMaxChars,
     bool clearLengthMax = false,
@@ -50,7 +50,7 @@ class DreamSearchParams {
   }) {
     return DreamSearchParams(
       mode: mode ?? this.mode,
-      topK: topK ?? this.topK,
+      batchSize: batchSize ?? this.batchSize,
       lengthMinChars: lengthMinChars ?? this.lengthMinChars,
       lengthMaxChars: clearLengthMax
           ? null
@@ -69,7 +69,13 @@ class DreamSearchParams {
   }) {
     switch (mode) {
       case 'hybrid':
-        return base.copyWith(mode: mode, alpha: 0.7, lexK: 80, vecK: 30, lengthMinChars: 50);
+        return base.copyWith(
+          mode: mode,
+          alpha: 0.7,
+          lexK: 80,
+          vecK: 30,
+          lengthMinChars: 50,
+        );
       case 'rrf':
         return base.copyWith(
           mode: mode,
@@ -77,7 +83,7 @@ class DreamSearchParams {
           lexK: 80,
           vecK: 30,
           rrf_k: 60,
-          lengthMinChars: 50
+          lengthMinChars: 50,
         );
       case 'rerank':
         return base.copyWith(
@@ -97,7 +103,7 @@ class DreamSearchParams {
           lexK: 100,
           vecK: 20,
           rrf_k: 60,
-          lengthMinChars: 50
+          lengthMinChars: 50,
         );
     }
   }
@@ -105,7 +111,9 @@ class DreamSearchParams {
   Map<String, dynamic> toMap() {
     final data = <String, dynamic>{
       'mode': mode,
-      'top_k': topK,
+      'batch_size': batchSize,
+      // Legacy alias for backwards compatibility.
+      'top_k': batchSize,
       'length_min_chars': lengthMinChars,
       'alpha': alpha,
       'lex_k': lexK,
