@@ -689,56 +689,59 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
       builder: (context) => Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        child: LiquidGlassContainer(
-          backgroundColor: DreamscapeColors.surfaceDark,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: DreamscapeColors.borderSubtle),
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Delete Dream',
-                style: GoogleFonts.inter(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: DreamscapeColors.textPrimary,
+        child: SizedBox(
+          width: 500.0,
+          child: LiquidGlassContainer(
+            backgroundColor: DreamscapeColors.surfaceDark,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: DreamscapeColors.borderSubtle),
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Delete Dream',
+                  style: GoogleFonts.inter(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: DreamscapeColors.textPrimary,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Are you sure you want to delete this dream? This action cannot be undone.',
-                style: GoogleFonts.inter(
-                  fontSize: 14,
-                  color: DreamscapeColors.textSecondary,
-                  height: 1.4,
+                const SizedBox(height: 12),
+                Text(
+                  'Are you sure you want to delete this dream? This action cannot be undone.',
+                  style: GoogleFonts.inter(
+                    fontSize: 14,
+                    color: DreamscapeColors.textSecondary,
+                    height: 1.4,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    child: Text(
-                      'Cancel',
-                      style: GoogleFonts.inter(
-                        color: DreamscapeColors.textSecondary,
+                const SizedBox(height: 20),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(false),
+                      child: Text(
+                        'Cancel',
+                        style: GoogleFonts.inter(
+                          color: DreamscapeColors.textSecondary,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(true),
-                    style: TextButton.styleFrom(
-                      foregroundColor: Colors.red.shade300,
+                    const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(true),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.red.shade300,
+                      ),
+                      child: const Text('Delete'),
                     ),
-                    child: const Text('Delete'),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
