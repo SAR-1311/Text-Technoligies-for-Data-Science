@@ -1216,174 +1216,185 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
   }
 
   Widget _buildResultItem(SearchResult result) {
-    return GestureDetector(
-      // minWidth: 0.0,
-      // padding: EdgeInsets.zero,
-      onTap: () => _openDreamPage(
-        dreamId: result.dreamId,
-        initialText: result.snippet,
-        initialNsfw: result.isNsfw,
-      ),
-      child: LiquidGlassContainer(
-        blur: 16.0,
-        backgroundColor: DreamscapeColors.glassMedium,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: DreamscapeColors.borderSubtle, width: 1),
-        padding: const EdgeInsets.all(24),
-        boxShadow: [
-          BoxShadow(
-            color: DreamscapeColors.shadowDark,
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-          BoxShadow(
-            color: DreamscapeColors.glowPink,
-            blurRadius: 32,
-            spreadRadius: -8,
-            offset: const Offset(0, 4),
-          ),
-        ],
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: DreamscapeColors.pinkOrchid.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: DreamscapeColors.pinkOrchid.withValues(alpha: 0.3),
-                      width: 1,
-                    ),
-                  ),
-                  child: Icon(
-                    Icons.nights_stay_rounded,
-                    size: 18,
-                    color: DreamscapeColors.pinkOrchid,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'https://dreamscape-f5bcc.web.app/',
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          color: DreamscapeColors.textSecondary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'dream/${_shortId(result.dreamId)}',
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          color: DreamscapeColors.textTertiary,
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (result.isNsfw) ...[
-                  const SizedBox(width: 8),
-                  const NsfwBadge(size: 24),
-                ],
-                const SizedBox(width: 8),
-                IconButton(
-                  icon: const Icon(Icons.edit, size: 18),
-                  tooltip: 'Edit',
-                  color: DreamscapeColors.textPrimary,
-                  onPressed: () => _editDream(result),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline, size: 18),
-                  tooltip: 'Delete',
-                  color: Colors.red.shade300,
-                  onPressed: () => _deleteDream(result),
-                ),
-              ],
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(24),
+      child: HoverTapSurface(
+        // minWidth: 0.0,
+        // padding: EdgeInsets.zero,
+        onTap: () => _openDreamPage(
+          dreamId: result.dreamId,
+          initialText: result.snippet,
+          initialNsfw: result.isNsfw,
+        ),
+        child: LiquidGlassContainer(
+          blur: 16.0,
+          backgroundColor: DreamscapeColors.glassMedium,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: DreamscapeColors.borderSubtle, width: 1),
+          padding: const EdgeInsets.all(24),
+          boxShadow: [
+            BoxShadow(
+              color: DreamscapeColors.shadowDark,
+              blurRadius: 24,
+              offset: const Offset(0, 8),
             ),
-            const SizedBox(height: 16),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Dream ${_shortId(result.dreamId)}',
-                  style: GoogleFonts.inter(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                    color: DreamscapeColors.pinkOrchid,
-                    height: 1.3,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  result.snippet,
-                  style: GoogleFonts.inter(
-                    fontSize: 15,
-                    color: DreamscapeColors.textPrimary,
-                    height: 1.6,
-                    fontWeight: FontWeight.w400,
-                  ),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                _buildActionBubble(
-                  label: '${(result.score * 100).toStringAsFixed(0)}%',
-                  icon: Icons.star_rounded,
-                  accentColor: DreamscapeColors.pinkOrchid,
-                  onTap: null,
-                ),
-                _buildActionBubble(
-                  label: 'Share',
-                  icon: Icons.share,
-                  accentColor: DreamscapeColors.lilac,
-                  onTap: () => shareDreamLink(context, result.dreamId),
-                ),
-                _buildActionBubble(
-                  label: DreamScapeName.similarDreams,
-                  icon: Icons.hub_outlined,
-                  accentColor: DreamscapeColors.amethystSmoke,
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => DreamGraphPage(
-                        dreamId: result.dreamId,
-                        initialSnippet: result.snippet,
-                        initialIsNsfw: result.isNsfw,
-                        searchQuery: _lastQuery,
-                      ),
-                    ),
-                  ),
-                ),
-                _buildActionBubble(
-                  label: _analysingDreamId == result.dreamId
-                      ? 'Analysing...'
-                      : 'Analyse',
-                  icon: _analysingDreamId == result.dreamId
-                      ? Icons.hourglass_top_rounded
-                      : Icons.psychology_rounded,
-                  accentColor: DreamscapeColors.dustyGrape,
-                  onTap: _analysingDreamId == result.dreamId
-                      ? null
-                      : () => _analyseAndShowResults(result),
-                ),
-              ],
+            BoxShadow(
+              color: DreamscapeColors.glowPink,
+              blurRadius: 32,
+              spreadRadius: -8,
+              offset: const Offset(0, 4),
             ),
           ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: DreamscapeColors.pinkOrchid.withValues(
+                        alpha: 0.15,
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: DreamscapeColors.pinkOrchid.withValues(
+                          alpha: 0.3,
+                        ),
+                        width: 1,
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.nights_stay_rounded,
+                      size: 18,
+                      color: DreamscapeColors.pinkOrchid,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'https://dreamscape-f5bcc.web.app/',
+                          style: GoogleFonts.inter(
+                            fontSize: 13,
+                            color: DreamscapeColors.textSecondary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'dream/${_shortId(result.dreamId)}',
+                          style: GoogleFonts.inter(
+                            fontSize: 12,
+                            color: DreamscapeColors.textTertiary,
+                            fontWeight: FontWeight.w400,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (result.isNsfw) ...[
+                    const SizedBox(width: 8),
+                    const NsfwBadge(size: 24),
+                  ],
+                  const SizedBox(width: 8),
+                  IconButton(
+                    icon: const Icon(Icons.edit, size: 18),
+                    tooltip: 'Edit',
+                    color: DreamscapeColors.textPrimary,
+                    onPressed: () => _editDream(result),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    tooltip: 'Delete',
+                    color: Colors.red.shade300,
+                    onPressed: () => _deleteDream(result),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Dream ${_shortId(result.dreamId)}',
+                    style: GoogleFonts.inter(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                      color: DreamscapeColors.pinkOrchid,
+                      height: 1.3,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    result.snippet,
+                    style: GoogleFonts.inter(
+                      fontSize: 15,
+                      color: DreamscapeColors.textPrimary,
+                      height: 1.6,
+                      fontWeight: FontWeight.w400,
+                    ),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  // TODO: result.lexScore
+                  //       lexScore: map["lex_score"],
+                  //       semanticSimilarity: map["semantic_similarity"],
+                  _buildActionBubble(
+                    label: '${(result.score * 100).toStringAsFixed(0)}%',
+                    icon: Icons.star_rounded,
+                    accentColor: DreamscapeColors.pinkOrchid,
+                    tooltipMessage: _buildScoreBreakdownTooltip(result),
+                    onTap: () {},
+                  ),
+                  _buildActionBubble(
+                    label: 'Share',
+                    icon: Icons.share,
+                    accentColor: DreamscapeColors.lilac,
+                    onTap: () => shareDreamLink(context, result.dreamId),
+                  ),
+                  _buildActionBubble(
+                    label: DreamScapeName.similarDreams,
+                    icon: Icons.hub_outlined,
+                    accentColor: DreamscapeColors.amethystSmoke,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => DreamGraphPage(
+                          dreamId: result.dreamId,
+                          initialSnippet: result.snippet,
+                          initialIsNsfw: result.isNsfw,
+                          searchQuery: _lastQuery,
+                        ),
+                      ),
+                    ),
+                  ),
+                  _buildActionBubble(
+                    label: _analysingDreamId == result.dreamId
+                        ? 'Analysing...'
+                        : 'Analyse',
+                    icon: _analysingDreamId == result.dreamId
+                        ? Icons.hourglass_top_rounded
+                        : Icons.psychology_rounded,
+                    accentColor: DreamscapeColors.dustyGrape,
+                    onTap: _analysingDreamId == result.dreamId
+                        ? null
+                        : () => _analyseAndShowResults(result),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1393,9 +1404,10 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
     required String label,
     required IconData icon,
     required Color accentColor,
+    String? tooltipMessage,
     VoidCallback? onTap,
   }) {
-    return HoverTapSurface(
+    final bubble = HoverTapSurface(
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),
       child: Container(
@@ -1425,6 +1437,32 @@ class _DreamscapeSearchState extends State<DreamscapeSearch> {
         ),
       ),
     );
+
+    if (tooltipMessage == null || tooltipMessage.isEmpty) {
+      return bubble;
+    }
+
+    return Tooltip(
+      message: tooltipMessage,
+      waitDuration: const Duration(milliseconds: 180),
+      showDuration: const Duration(seconds: 6),
+      child: bubble,
+    );
+  }
+
+  String _buildScoreBreakdownTooltip(SearchResult result) {
+    final rows = <String>[];
+
+    if (result.lexScore != null) {
+      rows.add('lex_score: ${result.lexScore!.toStringAsFixed(4)}');
+    }
+    if (result.semanticSimilarity != null) {
+      rows.add(
+        'semantic_similarity: ${result.semanticSimilarity!.toStringAsFixed(4)}',
+      );
+    }
+
+    return rows.join('\n');
   }
 
   Future<void> _analyseAndShowResults(SearchResult result) async {
