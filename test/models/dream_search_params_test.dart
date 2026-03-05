@@ -6,12 +6,12 @@ void main() {
     test('defaults are correct', () {
       final params = DreamSearchParams.defaults();
 
-      expect(params.mode, 'indexed');
-      expect(params.topK, 20);
-      expect(params.lengthMinChars, 0);
+      expect(params.mode, 'rerank');
+      expect(params.batchSize, 20);
+      expect(params.lengthMinChars, 20);
       expect(params.lengthMaxChars, isNull);
-      expect(params.alpha, 0.8);
-      expect(params.lexK, 50);
+      expect(params.alpha, 0.2);
+      expect(params.lexK, 100);
       expect(params.vecK, 50);
       expect(params.nsfwFilter, 'all');
     });
@@ -20,11 +20,12 @@ void main() {
       final params = DreamSearchParams.defaults();
       final map = params.toMap();
 
-      expect(map['mode'], 'indexed');
+      expect(map['mode'], 'rerank');
+      expect(map['batch_size'], 20);
       expect(map['top_k'], 20);
-      expect(map['length_min_chars'], 0);
-      expect(map['alpha'], 0.8);
-      expect(map['lex_k'], 50);
+      expect(map['length_min_chars'], 20);
+      expect(map['alpha'], 0.2);
+      expect(map['lex_k'], 100);
       expect(map['vec_k'], 50);
       expect(map['nsfw_filter'], 'all');
       expect(map.containsKey('length_max_chars'), isFalse);
@@ -40,7 +41,7 @@ void main() {
     test('copyWith replaces individual fields', () {
       final params = DreamSearchParams.defaults().copyWith(
         mode: 'hybrid',
-        topK: 8,
+        batchSize: 8,
         lengthMinChars: 20,
         lengthMaxChars: 300,
         alpha: 0.3,
@@ -50,7 +51,7 @@ void main() {
       );
 
       expect(params.mode, 'hybrid');
-      expect(params.topK, 8);
+      expect(params.batchSize, 8);
       expect(params.lengthMinChars, 20);
       expect(params.lengthMaxChars, 300);
       expect(params.alpha, 0.3);

@@ -47,16 +47,16 @@ Backward compatibility:
 
 ```text
 query -> tokenise -> mode dispatch
-  indexed:   tsquery -> filtered index scan -> ts_rank -> top_k
-  full_scan: filtered rows -> BM25 passes -> heap -> top_k
-  vector:    embed(query) -> filtered pgvector lookup -> top_k
-  hybrid:    indexed(lex_k) + vector(vec_k) -> normalize -> blend(alpha) -> top_k
+  indexed:   tsquery -> filtered index scan -> ts_rank -> paginate(batch_size, offset)
+  full_scan: filtered rows -> BM25 passes -> heap -> paginate(batch_size, offset)
+  vector:    embed(query) -> filtered pgvector lookup -> paginate(batch_size, offset)
+  hybrid:    indexed(lex_k) + vector(vec_k) -> normalize -> blend(alpha) -> paginate(batch_size, offset)
 ```
 
 ## Deep-Link Routing
 
 The Flutter web app now supports path-based deep links for dreams:
-- `/` -> `DreamscapeHome` (search + management shell)
+- `/` -> `DreamscapeHome` (search shell)
 - `/dream/<dream_id>` -> standalone `DreamDetailPage`
 
 Implementation details:
@@ -82,7 +82,8 @@ Implementation details:
 SearchParams(
     query: str,
     table: str = "dreamscape",
-    top_k: int = 20,
+    batch_size: int = 20,
+    offset: int = 0,
     mode: str = "indexed",
     drop_stopwords: bool = True,
     bm25_k1: float = 1.5,
@@ -97,3 +98,6 @@ SearchParams(
     enable_seqscan: bool = True,
 )
 ```
+
+Backward compatibility:
+- `top_k` is still accepted in requests and mapped to `batch_size`.

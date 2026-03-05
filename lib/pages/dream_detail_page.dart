@@ -1,3 +1,4 @@
+import 'package:Dreamscape/theme/text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -45,6 +46,7 @@ class _DreamDetailPageState extends State<DreamDetailPage> {
   String _title = '';
   bool _isNsfw = false;
   bool _isLoading = true;
+  bool _isLoadingFullText = false;
   bool _isAnalysing = false;
   String? _error;
 
@@ -55,6 +57,7 @@ class _DreamDetailPageState extends State<DreamDetailPage> {
     _text = widget.initialText;
     _title = widget.initialTitle ?? '';
     _isNsfw = widget.initialNsfw ?? false;
+    _isLoadingFullText = _text != null && _text!.isNotEmpty;
 
     _loadDream();
   }
@@ -62,6 +65,7 @@ class _DreamDetailPageState extends State<DreamDetailPage> {
   Future<void> _loadDream() async {
     setState(() {
       _isLoading = _text == null;
+      _isLoadingFullText = _text != null && _text!.isNotEmpty;
       _error = null;
     });
 
@@ -83,12 +87,14 @@ class _DreamDetailPageState extends State<DreamDetailPage> {
             .toString();
         _isNsfw = response['nsfw'] == true;
         _isLoading = false;
+        _isLoadingFullText = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = e.toString();
         _isLoading = false;
+        _isLoadingFullText = false;
       });
     }
   }
@@ -352,7 +358,8 @@ class _DreamDetailPageState extends State<DreamDetailPage> {
       );
     }
 
-    if (_error != null) {
+    final hasAnyText = (_text ?? '').trim().isNotEmpty;
+    if (_error != null && !hasAnyText) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -411,6 +418,36 @@ class _DreamDetailPageState extends State<DreamDetailPage> {
                 ),
               ),
               const SizedBox(height: 16),
+              if (_isLoadingFullText) ...[
+                Row(
+                  children: [
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Loading full dream text...',
+                      style: GoogleFonts.inter(
+                        fontSize: 13,
+                        color: DreamscapeColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (_error != null && hasAnyText) ...[
+                Text(
+                  'Could not refresh full text: $_error',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: Colors.red.shade300,
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
               SelectableText(
                 text,
                 style: GoogleFonts.inter(
@@ -440,7 +477,7 @@ class _DreamDetailPageState extends State<DreamDetailPage> {
               onTap: _isAnalysing ? null : _analyseDream,
             ),
             _buildActionPill(
-              label: 'Explore',
+              label: DreamScapeName.similarDreams,
               icon: Icons.hub_outlined,
               color: DreamscapeColors.pinkOrchid,
               onTap: () {

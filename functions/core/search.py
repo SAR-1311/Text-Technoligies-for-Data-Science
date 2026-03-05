@@ -29,7 +29,8 @@ class SearchParams:
         self,
         query: str,
         table: str = "dreamscape",
-        top_k: int = 20,
+        batch_size: int = 20,
+        offset: int = 0,
         drop_stopwords: bool = True,
         bm25_k1: float = 1.5,
         bm25_b: float = 0.75,
@@ -47,7 +48,10 @@ class SearchParams:
     ):
         self.query = query
         self.table = table
-        self.top_k = max(1, top_k)
+        self.batch_size = min(100, max(1, batch_size))
+        self.offset = max(0, offset)
+        # Backward-compatible alias used by older code paths.
+        self.top_k = self.batch_size
         self.drop_stopwords = drop_stopwords
 
         self.bm25_k1 = bm25_k1
@@ -75,11 +79,16 @@ class SearchParams:
         raw_length_min = _parse_optional_int(m.get("length_min_chars"))
         raw_length_thresh = _parse_optional_int(m.get("length_thresh"))
         length_min_chars = raw_length_min if raw_length_min is not None else (raw_length_thresh or 0)
+        raw_batch_size = _parse_optional_int(m.get("batch_size"))
+        raw_top_k = _parse_optional_int(m.get("top_k"))
+        batch_size = raw_batch_size if raw_batch_size is not None else (raw_top_k or 20)
+        offset = _parse_optional_int(m.get("offset")) or 0
 
         return cls(
             query=str(m.get("query", "")).strip(),
             table=str(m.get("table", "dreamscape")),
-            top_k=int(m.get("top_k", 20)),
+            batch_size=batch_size,
+            offset=offset,
             drop_stopwords=validate_bool(m.get("drop_stopwords", True)),
             bm25_k1=float(m.get("bm25_k1", 1.5)),
             bm25_b=float(m.get("bm25_b", 0.75)),
@@ -95,6 +104,20 @@ class SearchParams:
             enable_seqscan=validate_bool(m.get("enable_seqscan", True)),
             rrf_k=int(m.get("rrf_k", 60)),
         )
+
+
+def _paginate_scored_results(
+    results: List[Dict[str, Any]],
+    *,
+    offset: int,
+    batch_size: int,
+) -> Tuple[List[Dict[str, Any]], bool, int]:
+    start = max(0, offset)
+    end = start + max(1, batch_size)
+    page = results[start:end]
+    has_more = end < len(results)
+    next_offset = end if has_more else start
+    return page, has_more, next_offset
 
 
 @dataclass(frozen=True)
@@ -250,7 +273,8 @@ def _fetch_rows_in_batches(
 def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
     query = search_params.query
     table = search_params.table
-    top_k = search_params.top_k
+    batch_size = search_params.batch_size
+    offset = search_params.offset
     drop_stopwords = search_params.drop_stopwords
     enable_seqscan = search_params.enable_seqscan
     length_min_chars = search_params.length_min_chars
@@ -267,6 +291,10 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
             "length_max_chars": length_max_chars,
             "method": "indexed_tsvector",
             "results": [],
+            "batch_size": batch_size,
+            "offset": offset,
+            "next_offset": offset,
+            "has_more": False,
             "error": None,
         }
 
@@ -287,9 +315,9 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
             WHERE text_tokens @@ to_tsquery('english', %s)
               AND {filter_sql}
             ORDER BY score DESC
-            LIMIT %s;
+            LIMIT %s OFFSET %s;
             """,
-            tuple([ts_query, ts_query] + filter_params + [top_k]),
+            tuple([ts_query, ts_query] + filter_params + [batch_size + 1, offset]),
         )
 
         hits: List[dict[str,Any]] = []
@@ -304,6 +332,10 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
                     "nsfw": bool(nsfw)
                 }
             )
+        has_more = len(hits) > batch_size
+        if has_more:
+            hits = hits[:batch_size]
+        next_offset = offset + batch_size if has_more else offset
 
     return {
         "query": query,
@@ -314,6 +346,10 @@ def bm25_search_indexed(search_params: SearchParams) -> Dict[str, Any]:
         "length_max_chars": length_max_chars,
         "method": "indexed_tsvector",
         "results": hits,
+        "batch_size": batch_size,
+        "offset": offset,
+        "next_offset": next_offset,
+        "has_more": has_more,
         "error": None,
     }
 
@@ -337,14 +373,18 @@ def vector_search(search_params: SearchParams) -> Dict[str, List[Dict[str, Any] 
 
     query = search_params.query
     query_vec_str = search_params.query_vec_str
-    top_k = search_params.top_k
+    batch_size = search_params.batch_size
+    offset = search_params.offset
     table = search_params.table
     enable_seqscan = search_params.enable_seqscan
 
     res: Dict[str, Any] = {
         "query": query,
         "method": "vector",
-        "top_k": top_k,
+        "batch_size": batch_size,
+        "offset": offset,
+        "next_offset": offset,
+        "has_more": False,
         "enable_seqscan": enable_seqscan,
         "time_embed": time_embed,
         "results": [],
@@ -367,13 +407,13 @@ def vector_search(search_params: SearchParams) -> Dict[str, List[Dict[str, Any] 
             WHERE embedding IS NOT NULL
               AND {filter_sql}
             ORDER BY embedding <=> %s
-            LIMIT %s;
+            LIMIT %s OFFSET %s;
             """
 
             time_vec_0 = time()
             cur.execute(
                 sql,
-                tuple([query_vec_str] + filter_params + [query_vec_str, top_k]),
+                tuple([query_vec_str] + filter_params + [query_vec_str, batch_size + 1, offset]),
             )
 
             results: List[Dict[str, Any]] = []
@@ -389,9 +429,15 @@ def vector_search(search_params: SearchParams) -> Dict[str, List[Dict[str, Any] 
                         "nsfw": bool(nsfw),
                     }
                 )
+            has_more = len(results) > batch_size
+            if has_more:
+                results = results[:batch_size]
+            next_offset = offset + batch_size if has_more else offset
             time_vec = time() - time_vec_0
             res["results"] = results
             res["time_vec"] = time_vec
+            res["has_more"] = has_more
+            res["next_offset"] = next_offset
 
     except Exception as e:
         res["error"] = str(e)
@@ -408,7 +454,8 @@ def hybrid_search(search_params: SearchParams) -> Dict[str, Any]:
         time_embed = time() - time_embed_0
         query = search_params.query
         table = search_params.table
-        top_k = search_params.top_k
+        batch_size = search_params.batch_size
+        offset = search_params.offset
         lex_k = search_params.lex_k
         vec_k = search_params.vec_k
         alpha = search_params.alpha
@@ -423,6 +470,10 @@ def hybrid_search(search_params: SearchParams) -> Dict[str, Any]:
         final_results: Dict[str, Any] = {
             "method": "hybrid",
             "results": [],
+            "batch_size": batch_size,
+            "offset": offset,
+            "next_offset": offset,
+            "has_more": False,
             "length_min_chars": length_min_chars,
             "length_max_chars": length_max_chars,
             "enable_seqscan": enable_seqscan,
@@ -433,7 +484,7 @@ def hybrid_search(search_params: SearchParams) -> Dict[str, Any]:
         lexical_params = SearchParams(
             query=query,
             table=table,
-            top_k=lex_k,
+            batch_size=max(lex_k, offset + batch_size),
             drop_stopwords=search_params.drop_stopwords,
             length_min_chars=length_min_chars,
             length_max_chars=length_max_chars,
@@ -449,7 +500,7 @@ def hybrid_search(search_params: SearchParams) -> Dict[str, Any]:
         vector_params = SearchParams(
             query=query,
             table=table,
-            top_k=vec_k,
+            batch_size=max(vec_k, offset + batch_size),
             query_vec_str=search_params.query_vec_str,
             length_min_chars=length_min_chars,
             length_max_chars=length_max_chars,
@@ -486,7 +537,9 @@ def hybrid_search(search_params: SearchParams) -> Dict[str, Any]:
 
         for hit in vector_hits:
             dream_id = hit["dream_id"]
-            similarity = float(hit.get("similarity", 0.0))
+            similarity = float(
+                hit.get("semantic_similarity", hit.get("similarity", 0.0)),
+            )
             snippet = hit.get("snippet", "")
 
             similarity_01 = max(0.0, min(1.0, similarity))
@@ -519,7 +572,16 @@ def hybrid_search(search_params: SearchParams) -> Dict[str, Any]:
             )
 
         results.sort(key=lambda item: item["hybrid_score"], reverse=True)
-        final_results["results"] = results[:top_k]
+        page_results, has_more, next_offset = _paginate_scored_results(
+            results,
+            offset=offset,
+            batch_size=batch_size,
+        )
+        final_results["results"] = page_results
+        final_results["batch_size"] = batch_size
+        final_results["offset"] = offset
+        final_results["next_offset"] = next_offset
+        final_results["has_more"] = has_more
         final_results["time_lex"] = time_lex
         final_results["time_vec"] = time_vec
 
@@ -535,7 +597,8 @@ def hybrid_search_rrf(search_params: SearchParams) -> Dict[str, Any]:
     time_embed = time() - time_embed_0
     query = search_params.query
     table = search_params.table
-    top_k = search_params.top_k
+    batch_size = search_params.batch_size
+    offset = search_params.offset
     lex_k = search_params.lex_k
     vec_k = search_params.vec_k
     alpha = search_params.alpha
@@ -550,6 +613,10 @@ def hybrid_search_rrf(search_params: SearchParams) -> Dict[str, Any]:
         "rrf_k": rrf_k,
         "alpha": alpha,
         "results": [],
+        "batch_size": batch_size,
+        "offset": offset,
+        "next_offset": offset,
+        "has_more": False,
         "length_min_chars": length_min_chars,
         "length_max_chars": length_max_chars,
         "enable_seqscan": enable_seqscan,
@@ -561,7 +628,7 @@ def hybrid_search_rrf(search_params: SearchParams) -> Dict[str, Any]:
         lexical_params = SearchParams(
             query=query,
             table=table,
-            top_k=lex_k,
+            batch_size=max(lex_k, offset + batch_size),
             drop_stopwords=search_params.drop_stopwords,
             length_min_chars=length_min_chars,
             length_max_chars=length_max_chars,
@@ -572,7 +639,7 @@ def hybrid_search_rrf(search_params: SearchParams) -> Dict[str, Any]:
         vector_params = SearchParams(
             query=query,
             table=table,
-            top_k=vec_k,
+            batch_size=max(vec_k, offset + batch_size),
             query_vec_str=search_params.query_vec_str,
             length_min_chars=length_min_chars,
             length_max_chars=length_max_chars,
@@ -636,7 +703,16 @@ def hybrid_search_rrf(search_params: SearchParams) -> Dict[str, Any]:
 
         rrf_results.sort(key=lambda x: x["rrf_score"], reverse=True)
 
-        final_results["results"] = rrf_results[:top_k]
+        page_results, has_more, next_offset = _paginate_scored_results(
+            rrf_results,
+            offset=offset,
+            batch_size=batch_size,
+        )
+        final_results["results"] = page_results
+        final_results["batch_size"] = batch_size
+        final_results["offset"] = offset
+        final_results["next_offset"] = next_offset
+        final_results["has_more"] = has_more
         final_results["time_lex"] = time_lex
         final_results["time_vec"] = time_vec
 
@@ -649,8 +725,9 @@ def hybrid_search_rrf(search_params: SearchParams) -> Dict[str, Any]:
 def hybrid_search_rerank(search_params: SearchParams) -> Dict[str, Any]:
     query = search_params.query
     table = search_params.table
-    top_k = search_params.top_k
-    lex_k = max(search_params.lex_k, top_k)
+    batch_size = search_params.batch_size
+    offset = search_params.offset
+    lex_k = max(search_params.lex_k, offset + batch_size)
     alpha = search_params.alpha
     length_min_chars = search_params.length_min_chars
     length_max_chars = search_params.length_max_chars
@@ -661,6 +738,10 @@ def hybrid_search_rerank(search_params: SearchParams) -> Dict[str, Any]:
         "query": query,
         "alpha": alpha,
         "results": [],
+        "batch_size": batch_size,
+        "offset": offset,
+        "next_offset": offset,
+        "has_more": False,
         "length_min_chars": length_min_chars,
         "length_max_chars": length_max_chars,
         "enable_seqscan": enable_seqscan,
@@ -675,7 +756,7 @@ def hybrid_search_rerank(search_params: SearchParams) -> Dict[str, Any]:
         lexical_params = SearchParams(
             query=query,
             table=table,
-            top_k=lex_k,
+            batch_size=lex_k,
             drop_stopwords=search_params.drop_stopwords,
             length_min_chars=length_min_chars,
             length_max_chars=length_max_chars,
@@ -745,7 +826,16 @@ def hybrid_search_rerank(search_params: SearchParams) -> Dict[str, Any]:
 
         reranked_results.sort(key=lambda x: (-x["rerank_score"], x["lex_rank"]))
 
-        final_results["results"] = reranked_results[:top_k]
+        page_results, has_more, next_offset = _paginate_scored_results(
+            reranked_results,
+            offset=offset,
+            batch_size=batch_size,
+        )
+        final_results["results"] = page_results
+        final_results["batch_size"] = batch_size
+        final_results["offset"] = offset
+        final_results["next_offset"] = next_offset
+        final_results["has_more"] = has_more
         final_results["time_embed"] = time_embed
         final_results["time_lex"] = time_lex
         final_results["time_vec"] = time_vec

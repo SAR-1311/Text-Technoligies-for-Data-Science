@@ -1,12 +1,22 @@
 class SearchResult {
+  static const List<String> scoreKeys = [
+    'score',
+    'lex_score',
+    'semantic_similarity',
+  ];
+
   final String dreamId;
   final double score;
+  final double? lexScore;
+  final double? semanticSimilarity;
   final String snippet;
   final bool isNsfw;
 
   SearchResult({
     required this.dreamId,
     required this.score,
+    this.lexScore,
+    this.semanticSimilarity,
     required this.snippet,
     this.isNsfw = false,
   });
@@ -32,7 +42,10 @@ class SearchResult {
     return SearchResult(
       dreamId: id,
       score: score,
-      snippet: (map['snippet'] ?? map['text'] ?? map['content'] ?? '').toString(),
+      lexScore: _toDoubleOrNull(map['lex_score']),
+      semanticSimilarity: _toDoubleOrNull(map['semantic_similarity']),
+      snippet: (map['snippet'] ?? map['text'] ?? map['content'] ?? '')
+          .toString(),
       isNsfw: map['nsfw'] == true,
     );
   }
@@ -41,8 +54,20 @@ class SearchResult {
     return {
       'dream_id': dreamId,
       'score': score,
+      if (lexScore != null) 'lex_score': lexScore,
+      if (semanticSimilarity != null) 'semantic_similarity': semanticSimilarity,
       'snippet': snippet,
       'nsfw': isNsfw,
     };
+  }
+
+  static double? _toDoubleOrNull(dynamic value) {
+    if (value == null) {
+      return null;
+    }
+    if (value is num) {
+      return value.toDouble();
+    }
+    return double.tryParse(value.toString());
   }
 }

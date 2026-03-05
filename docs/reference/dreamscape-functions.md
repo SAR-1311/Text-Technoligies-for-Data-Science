@@ -8,14 +8,15 @@ HTTP endpoints use `@https_fn.on_request(region="europe-west3")`.
 ### search
 - **Input**:
   - Required: `{ query }`
-  - Optional: `{ mode, top_k, drop_stopwords, bm25_k1, bm25_b, bm25_batch_size, alpha, lex_k, vec_k, nsfw_filter, length_min_chars, length_max_chars, length_thresh }`
+  - Optional: `{ mode, batch_size, offset, top_k, drop_stopwords, bm25_k1, bm25_b, bm25_batch_size, alpha, lex_k, vec_k, nsfw_filter, length_min_chars, length_max_chars, length_thresh }`
+  - `top_k` is accepted as a backward-compatible alias for `batch_size`
 - **Modes**: `indexed` (default), `full_scan`, `vector`, `hybrid`
 - **NSFW Filter**: `all` (default), `sfw_only`, `nsfw_only`
 - **Length Filters**:
   - `length_min_chars` default `0`
   - `length_max_chars` default omitted (`no max`)
   - Legacy `length_thresh` is still accepted and mapped to `length_min_chars` when `length_min_chars` is absent
-- **Output**: `{ query, method, runtime_seconds, results: [{ dream_id, score, snippet, nsfw, ...mode_fields }] }`
+- **Output**: `{ query, method, runtime_seconds, batch_size, offset, next_offset, has_more, results: [{ dream_id, score, snippet, nsfw, ...mode_fields }] }`
 - **Error**: `{ error: "..." }`
 
 ### add_dream
@@ -63,7 +64,7 @@ HTTP endpoints use `@https_fn.on_request(region="europe-west3")`.
 ## HTTP Endpoints (testing and external access)
 
 ### search_http
-- **URL**: `GET /search_http?query=...&mode=indexed&top_k=20`
+- **URL**: `GET /search_http?query=...&mode=indexed&batch_size=20&offset=0`
 - **Returns**: Same structure as search callable
 
 ### get_dream_count_http

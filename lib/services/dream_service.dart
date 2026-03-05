@@ -2,7 +2,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 
 import '../models/dream_search_params.dart';
-import '../models/search_result.dart';
+import '../models/search_page.dart';
 
 typedef DreamCallableInvoker =
     Future<Map<String, dynamic>> Function(
@@ -36,13 +36,15 @@ class DreamService {
     return Map<String, dynamic>.from(result.data);
   }
 
-  static Future<List<SearchResult>> search(
+  static Future<SearchPage> search(
     String query, {
     DreamSearchParams? params,
+    int offset = 0,
   }) async {
     final effectiveParams = params ?? DreamSearchParams.defaults();
     final payload = <String, dynamic>{
       'query': query,
+      'offset': offset,
       ...effectiveParams.toMap(),
     };
 
@@ -52,9 +54,7 @@ class DreamService {
       throw Exception(data['error']);
     }
 
-
-    final raw = List<Map<String, dynamic>>.from(data['results'] ?? const []);
-    return raw.map(SearchResult.fromMap).toList();
+    return SearchPage.fromMap(data);
   }
 
   static Future<Map<String, dynamic>> addDream(String text) {

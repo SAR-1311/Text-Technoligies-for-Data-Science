@@ -144,6 +144,21 @@ void main() {
       expect(result.isNsfw, isTrue);
     });
 
+    test('parses optional score breakdown fields', () {
+      final map = {
+        'dream_id': 'score-breakdown-id',
+        'score': 0.55,
+        'lex_score': 7.25,
+        'semantic_similarity': 0.73,
+        'snippet': 'score breakdown',
+      };
+
+      final result = SearchResult.fromMap(map);
+      expect(result.score, equals(0.55));
+      expect(result.lexScore, equals(7.25));
+      expect(result.semanticSimilarity, equals(0.73));
+    });
+
     test('toMap preserves round-trip values', () {
       final original = SearchResult(
         dreamId: 'round-trip-id',
