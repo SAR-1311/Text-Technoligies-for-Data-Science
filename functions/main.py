@@ -175,7 +175,7 @@ def add_dream(req: https_fn.CallableRequest):
         return {"error": f"Failed to add dream: {e}"}
 
 
-@https_fn.on_call(region="europe-west3", secrets=_DB_SECRETS, timeout_sec=60)
+@https_fn.on_call(region="europe-west3", secrets=_DB_SECRETS, timeout_sec=120)
 def get_dream(req: https_fn.CallableRequest):
     data = req.data or {}
     dream_id = str(data.get("dream_id", "")).strip()
@@ -268,7 +268,7 @@ def delete_dream(req: https_fn.CallableRequest):
         return {"error": f"Failed to delete dream: {e}"}
 
 
-@https_fn.on_call(region="europe-west3", secrets=_DB_SECRETS)
+@https_fn.on_call(region="europe-west3", secrets=_DB_SECRETS, min_instances=1)
 def random_dream(req: https_fn.CallableRequest):
 
     try:
@@ -343,13 +343,8 @@ def list_dreams(req: https_fn.CallableRequest):
 # Search endpoints
 # ---------------------------------------------------------------------
 
-@https_fn.on_call(region="europe-west3", memory=1024)
+@https_fn.on_call(region="europe-west3", memory=1024, min_instances=1)
 def search(req: https_fn.CallableRequest):
-    # print("aseach fucnoin aisdhaoidhaoisdiaod")
-    # return {"results": "hello"}
-    print(req)
-    print()
-    print(req.data)
     payload = req.data or {}
     raw_batch_size = payload.get("batch_size", payload.get("top_k", 20))
     raw_offset = payload.get("offset", 0)
