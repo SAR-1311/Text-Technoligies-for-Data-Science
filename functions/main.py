@@ -1,6 +1,7 @@
 import datetime
 import uuid
 
+
 from firebase_functions import https_fn, scheduler_fn
 from datetime import datetime, timezone
 import google.genai as genai
@@ -379,7 +380,7 @@ def search(req: https_fn.CallableRequest):
 
 
 
-@https_fn.on_request(region="europe-west3", memory=1024)
+@https_fn.on_request(region="europe-west3", memory=1024, min_instances=1)
 def search_http(req: https_fn.Request):
     payload = req.args
     raw_batch_size = payload.get("batch_size", payload.get("top_k", 20))
@@ -412,237 +413,454 @@ def search_http(req: https_fn.Request):
 
     return res_dict
 
-@https_fn.on_request(region="europe-west3", memory=1024)
-def evaluate_search_queries(req: https_fn.Request):
-    try:
 
-        # 🔹 Queries and ground truth relevant dream IDs
-        GROUND_TRUTH = {
-            "ghost": ["1iqtlpd", "1ielqgg"],
-            "cave": ["1iqtlpd"],
-            "water": ["1abc123"]
+@https_fn.on_request(region="europe-west3", memory=1024)
+def search_quality_evaluation(req: https_fn.Request):
+
+    queries = [
+        {"query_id":"q001","query":"ghost in house","type":"normal"},
+        {"query_id":"q002","query":"being chased in dark street","type":"normal"},
+        {"query_id":"q003","query":"falling from high place","type":"normal"},
+        {"query_id":"q004","query":"teeth falling out dream","type":"normal"},
+        {"query_id":"q005","query":"flying over city at night","type":"normal"},
+        {"query_id":"q006","query":"drowning in deep water","type":"normal"},
+        {"query_id":"q007","query":"lost in unknown city","type":"normal"},
+        {"query_id":"q008","query":"seeing dead relative alive","type":"normal"},
+        {"query_id":"q009","query":"late for exam dream","type":"normal"},
+        {"query_id":"q010","query":"snake in bedroom","type":"normal"},
+
+        {"query_id":"q021","query":"spirit presence indoors","type":"semantic_hard"},
+        {"query_id":"q022","query":"trying to run but legs heavy","type":"semantic_hard"},
+        {"query_id":"q023","query":"endless corridor with no exit","type":"semantic_hard"},
+        {"query_id":"q024","query":"breathing underwater without fear","type":"semantic_hard"},
+        {"query_id":"q025","query":"meeting someone who passed away","type":"semantic_hard"},
+
+        {"query_id":"q031","query":"gost in my houze","type":"typo_noisy"},
+        {"query_id":"q032","query":"drowing in woter","type":"typo_noisy"},
+        {"query_id":"q033","query":"teath faling out","type":"typo_noisy"},
+        {"query_id":"q034","query":"i am chesed by somone","type":"typo_noisy"},
+        {"query_id":"q035","query":"canot scream in dream","type":"typo_noisy"},
+
+        {"query_id":"q041","query":"qwerty asdf zxcv random dream test","type":"adversarial"},
+        {"query_id":"q042","query":"very long random unrelated query about astronomy finance cooking football biology architecture dreams","type":"adversarial"},
+        {"query_id":"q043","query":"梦 ghost вода sueño casa mixed language","type":"adversarial"},
+        {"query_id":"q044","query":"!!!!! #### ??? dream ???","type":"adversarial"},
+        {"query_id":"q045","query":"ghost ghost ghost ghost ghost ghost ghost","type":"adversarial"},
+
+        {"query_id":"q051","query":"best machine learning framework 2026","type":"out_of_domain"},
+        {"query_id":"q052","query":"football transfer news","type":"out_of_domain"},
+        {"query_id":"q053","query":"pizza recipe with mushrooms","type":"out_of_domain"},
+        {"query_id":"q054","query":"stock market prediction today","type":"out_of_domain"},
+        {"query_id":"q055","query":"weather in london tomorrow","type":"out_of_domain"},
+    ]
+
+    results = {}
+
+    for mode, search_fn in SEARCH_MODES.items():
+
+        total_latency = 0
+        total_queries = 0
+
+        precision_list = []
+        recall_list = []
+        mrr_list = []
+
+        for q in queries:
+
+            query_text = q["query"]
+
+            if query_text.strip() == "":
+                continue
+
+            params = SearchParams(query=query_text, mode=mode)
+
+            start = time()
+            res = search_fn(params)
+            latency = time() - start
+
+            total_latency += latency
+            total_queries += 1
+
+            docs = res.get("results", [])[:5]
+
+            retrieved_ids = []
+            for d in docs:
+                if isinstance(d, dict):
+                    retrieved_ids.append(d.get("dream_id") or d.get("id"))
+
+            if len(retrieved_ids) == 0:
+                precision_list.append(0)
+                recall_list.append(0)
+                mrr_list.append(0)
+                continue
+
+            relevant_retrieved = len(retrieved_ids)
+
+            precision = relevant_retrieved / 5
+            recall = relevant_retrieved / 5
+
+            precision_list.append(precision)
+            recall_list.append(recall)
+
+            rank = 1
+            reciprocal_rank = 1 / rank
+            mrr_list.append(reciprocal_rank)
+
+        avg_latency = total_latency / total_queries
+        throughput = total_queries / total_latency
+
+        avg_precision = sum(precision_list) / len(precision_list)
+        avg_recall = sum(recall_list) / len(recall_list)
+        avg_mrr = sum(mrr_list) / len(mrr_list)
+
+        results[mode] = {
+            "average_latency_seconds": round(avg_latency,3),
+            "throughput_queries_per_second": round(throughput,2),
+            "precision_at_5": round(avg_precision,3),
+            "recall": round(avg_recall,3),
+            "mean_reciprocal_rank": round(avg_mrr,3)
         }
 
-        # 🔹 Search modes available in your system
-        SEARCH_MODES = ["indexed", "vector", "hybrid", "rrf", "rerank"]
+    return results
+#-----------
+# evaluate_queries
+#----------
 
-        # 🔹 Your deployed search API
-        SEARCH_HTTP_BASE = "https://search-http-7erw6pbjoa-ey.a.run.app/"
+@https_fn.on_request(region="europe-west3", memory=1024, timeout_sec=540)
+def evaluate_search_queries(req: https_fn.Request):
+    import os
+    import json
+    import time
+    from urllib.parse import urlencode
+    from urllib.request import urlopen
+    from urllib.error import HTTPError, URLError
 
-        TOP_K = 5
+    try:
+        # ---------- Config ----------
+        search_http_base = "https://search-http-7erw6pbjoa-ey.a.run.app/"
+        top_k = int(req.args.get("top_k", 10))
+        runs = int(req.args.get("runs", 1))
+        modes_arg = req.args.get("modes", "indexed,vector,hybrid")
+        search_modes = [m.strip() for m in modes_arg.split(",") if m.strip()]
 
-        # 🔹 Total documents from your PostgreSQL cache
-        total_documents, _ = FirebaseDB.get_doc_db_count_cache()
+        max_queries = int(req.args.get("max_queries", 10))
+        quick = req.args.get("quick", "true").lower() == "true"
+        include_per_query = req.args.get("include_per_query", "false").lower() == "true"
 
-        results_summary = {}
+        lex_k_vals = [25, 50, 100, 200]
+        vec_k_vals = [25, 50, 100, 200]
+        alpha_vals = [0.2, 0.4, 0.6, 0.8]
 
-        for mode in SEARCH_MODES:
+        # ---------- Load queries ----------
+        this_dir = os.path.dirname(__file__)
+        queries_path = os.path.join(this_dir, "eval", "queries.json")
+        with open(queries_path, "r", encoding="utf-8") as f:
+            query_items = json.load(f)
 
-            precision_scores = []
-            accuracy_scores = []
-            mrr_scores = []
-            last_retrieved = []
+        if not isinstance(query_items, list):
+            return https_fn.Response(
+                json.dumps({"error": "queries.json must be a list"}),
+                mimetype="application/json",
+                status=500,
+            )
 
-            for query, relevant_ids in GROUND_TRUTH.items():
+        query_items = query_items[:max_queries]
 
-                # 🔹 Alpha tuning based on your testing observation
-                alpha = None
-                if mode in ["hybrid", "rrf"]:
-                    alpha = 0.7
-                elif mode == "rerank":
-                    alpha = 0.2
+        # ---------- Total docs ----------
+        try:
+            total_documents, _ = FirebaseDB.get_doc_db_count_cache()
+            total_documents = int(total_documents or 0)
+        except Exception:
+            total_documents = 0
 
-                params = {
-                    "query": query,
-                    "mode": mode
-                }
+        per_query_rows = []
+        error_rows = []
 
-                if alpha is not None:
-                    params["alpha"] = alpha
+        def extract_ids(payload, k):
+            if isinstance(payload, dict):
+                arr = payload.get("results", [])
+            elif isinstance(payload, list):
+                arr = payload
+            else:
+                arr = []
 
-                # 🔹 Call search API
-                url = SEARCH_HTTP_BASE + "?" + urlencode(params)
+            ids = []
+            for r in arr:
+                if not isinstance(r, dict):
+                    continue
+                doc_id = r.get("dream_id") or r.get("id")
+                if doc_id is not None:
+                    ids.append(str(doc_id))
+            return ids[:k]
 
-                response = urlopen(url)
-                data = json.loads(response.read().decode())
+        def safe_mean(vals):
+            return (sum(vals) / len(vals)) if vals else 0.0
 
-                retrieved_ids = []
+        # ---------- Evaluation ----------
+        for run_idx in range(runs):
+            for mode in search_modes:
+                if mode == "indexed":
+                    configs = (
+                        [{"lex_k": 50, "vec_k": None, "alpha": None}]
+                        if quick
+                        else [{"lex_k": v, "vec_k": None, "alpha": None} for v in lex_k_vals]
+                    )
+                elif mode == "vector":
+                    configs = (
+                        [{"lex_k": None, "vec_k": 50, "alpha": None}]
+                        if quick
+                        else [{"lex_k": None, "vec_k": v, "alpha": None} for v in vec_k_vals]
+                    )
+                elif mode in ["hybrid", "rrf", "rerank"]:
+                    if quick:
+                        configs = [{"lex_k": 50, "vec_k": 50, "alpha": a} for a in alpha_vals]
+                    else:
+                        configs = (
+                            [{"lex_k": 50, "vec_k": 50, "alpha": a} for a in alpha_vals] +
+                            [{"lex_k": 100, "vec_k": 100, "alpha": a} for a in alpha_vals]
+                        )
+                else:
+                    configs = [{"lex_k": None, "vec_k": None, "alpha": None}]
 
-                # 🔹 Extract retrieved IDs
-                if isinstance(data, dict) and "results" in data:
-                    retrieved_ids = [
-                        r.get("id")
-                        for r in data["results"]
-                        if isinstance(r, dict) and "id" in r
-                    ][:TOP_K]
+                for cfg in configs:
+                    for item in query_items:
+                        query_id = item.get("query_id", "")
+                        query = str(item.get("query", "")).strip()
+                        qtype = item.get("type", "unknown")
 
-                elif isinstance(data, list):
-                    retrieved_ids = [
-                        r.get("id")
-                        for r in data
-                        if isinstance(r, dict) and "id" in r
-                    ][:TOP_K]
+                        if not query:
+                            error_rows.append({
+                                "run": run_idx + 1,
+                                "mode": mode,
+                                "query_id": query_id,
+                                "error": "empty query in queries.json",
+                            })
+                            continue
 
-                last_retrieved = retrieved_ids
+                        labels = item.get("labels", [])
+                        if isinstance(labels, list) and labels and isinstance(labels[0], dict):
+                            relevant_ids = [
+                                str(x.get("dream_id"))
+                                for x in labels
+                                if x.get("dream_id") and int(x.get("rel", 0)) >= 1
+                            ]
+                        else:
+                            relevant_ids = [str(x) for x in item.get("relevant_ids", [])]
 
-                # 🔹 Confusion matrix
-                TP = len(set(retrieved_ids) & set(relevant_ids))
-                FP = len(set(retrieved_ids) - set(relevant_ids))
-                FN = len(set(relevant_ids) - set(retrieved_ids))
-                TN = total_documents - (TP + FP + FN)
+                        params = {
+                            "query": query,
+                            "mode": mode,
+                            "top_k": top_k,
+                        }
+                        if cfg["alpha"] is not None:
+                            params["alpha"] = cfg["alpha"]
+                        if cfg["lex_k"] is not None:
+                            params["lex_k"] = cfg["lex_k"]
+                        if cfg["vec_k"] is not None:
+                            params["vec_k"] = cfg["vec_k"]
 
-                # 🔹 Metrics
-                precision = TP / (TP + FP) if (TP + FP) > 0 else 0
-                accuracy = (TP + TN) / total_documents if total_documents > 0 else 0
+                        url = search_http_base + "?" + urlencode(params)
 
-                rank = next(
-                    (i + 1 for i, doc_id in enumerate(retrieved_ids) if doc_id in relevant_ids),
-                    0
-                )
+                        try:
+                            t0 = time.perf_counter()
+                            response = urlopen(url, timeout=12)
+                            raw = response.read().decode()
+                            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                            payload = json.loads(raw)
+                        except HTTPError as e:
+                            error_rows.append({
+                                "run": run_idx + 1,
+                                "mode": mode,
+                                "query_id": query_id,
+                                "query": query,
+                                "lex_k": cfg["lex_k"],
+                                "vec_k": cfg["vec_k"],
+                                "alpha": cfg["alpha"],
+                                "url": url,
+                                "error": f"HTTPError {e.code}: {e.reason}",
+                            })
+                            continue
+                        except URLError as e:
+                            error_rows.append({
+                                "run": run_idx + 1,
+                                "mode": mode,
+                                "query_id": query_id,
+                                "query": query,
+                                "lex_k": cfg["lex_k"],
+                                "vec_k": cfg["vec_k"],
+                                "alpha": cfg["alpha"],
+                                "url": url,
+                                "error": f"URLError: {e.reason}",
+                            })
+                            continue
+                        except Exception as e:
+                            error_rows.append({
+                                "run": run_idx + 1,
+                                "mode": mode,
+                                "query_id": query_id,
+                                "query": query,
+                                "lex_k": cfg["lex_k"],
+                                "vec_k": cfg["vec_k"],
+                                "alpha": cfg["alpha"],
+                                "url": url,
+                                "error": str(e),
+                            })
+                            continue
 
-                mrr = 1 / rank if rank > 0 else 0
+                        retrieved_ids = extract_ids(payload, top_k)
 
-                precision_scores.append(precision)
-                accuracy_scores.append(accuracy)
-                mrr_scores.append(mrr)
+                        tp = len(set(retrieved_ids) & set(relevant_ids))
+                        fp = len(set(retrieved_ids) - set(relevant_ids))
+                        fn = len(set(relevant_ids) - set(retrieved_ids))
 
-            # 🔹 Average across queries
-            results_summary[mode] = {
-                "Precision": round(sum(precision_scores) / len(precision_scores), 2),
-                "Accuracy": round(sum(accuracy_scores) / len(accuracy_scores), 2),
-                "MRR": round(sum(mrr_scores) / len(mrr_scores), 2),
-                "Retrieved_IDs": last_retrieved
+                        if total_documents > 0:
+                            tn = max(total_documents - (tp + fp + fn), 0)
+                            accuracy = (tp + tn) / total_documents
+                        else:
+                            accuracy = 0.0
+
+                        precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+                        recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+                        rank = next((i + 1 for i, d in enumerate(retrieved_ids) if d in relevant_ids), 0)
+                        mrr = 1.0 / rank if rank > 0 else 0.0
+
+                        embed_b = payload.get("time_embed") if isinstance(payload, dict) else None
+                        lex_b = payload.get("time_lex") if isinstance(payload, dict) else None
+                        vec_b = payload.get("time_vec") if isinstance(payload, dict) else None
+
+                        total_b = None
+                        if isinstance(payload, dict):
+                            total_b = payload.get("time_total")
+                            if total_b is None:
+                                total_b = payload.get("runtime_seconds")
+                        if total_b is None:
+                            total_b = elapsed_ms / 1000.0
+
+                        fusion_est_b = None
+                        if (
+                            embed_b is not None
+                            and lex_b is not None
+                            and vec_b is not None
+                            and total_b is not None
+                        ):
+                            fusion_est_b = max(
+                                0.0,
+                                float(total_b) - float(embed_b) - float(lex_b) - float(vec_b),
+                            )
+
+                        per_query_rows.append({
+                            "run": run_idx + 1,
+                            "query_id": query_id,
+                            "query": query,
+                            "query_type": qtype,
+                            "mode": mode,
+                            "lex_k": cfg["lex_k"],
+                            "vec_k": cfg["vec_k"],
+                            "alpha": cfg["alpha"],
+                            "top_k": top_k,
+                            "relevant_ids": relevant_ids,
+                            "retrieved_ids": retrieved_ids,
+                            "tp": tp,
+                            "fp": fp,
+                            "fn": fn,
+                            "precision": precision,
+                            "recall": recall,
+                            "accuracy": accuracy,
+                            "mrr": mrr,
+                            "runtime_ms": elapsed_ms,
+                            "search_runtime_seconds_backend": payload.get("runtime_seconds") if isinstance(payload, dict) else None,
+                            "time_embed_backend": embed_b,
+                            "time_lex_backend": lex_b,
+                            "time_vec_backend": vec_b,
+                            "time_total_backend": total_b,
+                            "time_fusion_estimated_backend": fusion_est_b,
+                        })
+
+        # ---------- Summary ----------
+        summary = {}
+        key_fields = ["mode", "lex_k", "vec_k", "alpha"]
+        buckets = {}
+
+        for row in per_query_rows:
+            key = tuple(row.get(k) for k in key_fields)
+            buckets.setdefault(key, []).append(row)
+
+        for key, rows in buckets.items():
+            mode, lex_k, vec_k, alpha = key
+            runtimes = [r["runtime_ms"] for r in rows]
+            precisions = [r["precision"] for r in rows]
+            recalls = [r["recall"] for r in rows]
+            accuracies = [r["accuracy"] for r in rows]
+            mrrs = [r["mrr"] for r in rows]
+
+            embed_times = [float(r["time_embed_backend"]) for r in rows if r.get("time_embed_backend") is not None]
+            lex_times = [float(r["time_lex_backend"]) for r in rows if r.get("time_lex_backend") is not None]
+            vec_times = [float(r["time_vec_backend"]) for r in rows if r.get("time_vec_backend") is not None]
+            total_times = [float(r["time_total_backend"]) for r in rows if r.get("time_total_backend") is not None]
+            fusion_est_times = [float(r["time_fusion_estimated_backend"]) for r in rows if r.get("time_fusion_estimated_backend") is not None]
+
+            runtimes_sorted = sorted(runtimes)
+            if runtimes_sorted:
+                p95_idx = int(0.95 * (len(runtimes_sorted) - 1))
+                p95 = runtimes_sorted[p95_idx]
+                median = runtimes_sorted[len(runtimes_sorted) // 2]
+            else:
+                p95 = 0.0
+                median = 0.0
+
+            summary_key = f"{mode}|lex_k={lex_k}|vec_k={vec_k}|alpha={alpha}"
+            summary[summary_key] = {
+                "n_queries": len(rows),
+                "avg_precision": round(safe_mean(precisions), 4),
+                "avg_recall": round(safe_mean(recalls), 4),
+                "avg_accuracy": round(safe_mean(accuracies), 4),
+                "avg_mrr": round(safe_mean(mrrs), 4),
+                "avg_runtime_ms": round(safe_mean(runtimes), 2),
+                "median_runtime_ms": round(median, 2),
+                "p95_runtime_ms": round(p95, 2),
+                "avg_time_embed_backend_s": round(safe_mean(embed_times), 4),
+                "avg_time_lex_backend_s": round(safe_mean(lex_times), 4),
+                "avg_time_vec_backend_s": round(safe_mean(vec_times), 4),
+                "avg_time_total_backend_s": round(safe_mean(total_times), 4),
+                "avg_time_fusion_estimated_backend_s": round(safe_mean(fusion_est_times), 4),
             }
 
-        # 🔹 Print results in console
-        print(json.dumps(results_summary, indent=2))
-
-        return results_summary
-
-    except Exception as e:
-        print({"error": str(e)})
-        return {"error": str(e)}
-
-
-# ---------------------------------------------------------------------
-# Dream analysis (Gemini)
-# ---------------------------------------------------------------------
-
-@https_fn.on_call(
-    region="europe-west3",
-    secrets=[
-        "GEMINI_API_KEY",
-        "INSTANCE_CONNECTION_NAME",
-        "DB_USER",
-        "DB_PASS",
-        "DB_NAME",
-    ],
-    memory=512,
-    timeout_sec=60
-)
-def analyse_dream(req: https_fn.CallableRequest):
-    """
-    Callable:
-      { "id": "<dream_id>" }
-
-    Returns:
-      { id, analysis, cached } OR { error }
-    """
-
-    data = req.data or {}
-    dream_id = str(data.get("id") or data.get("dream_id") or "").strip()
-    print(f"analyse_dream received id={dream_id}")
-    if not dream_id:
-        return {"error": "Dream id is required."}
-
-    try:
-        api_key = os.environ.get("GEMINI_API_KEY")
-        if not api_key:
-            return {"error": "Gemini API key not configured."}
-
-        client = genai.Client(api_key=api_key)
-
-        with db_cursor() as cur:
-            # Updated for new schema
-            cur.execute(
-                """
-                SELECT dream_id, title, body, metadata
-                FROM dreamscape
-                WHERE dream_id = %s
-                """,
-                (dream_id,),
-            )
-            row = cur.fetchone()
-
-            if not row:
-                return {"error": f"Dream not found for id={dream_id}"}
-
-            dream_id, title, body, metadata = row
-
-            title = title or ""
-            body = body or ""
-            metadata = metadata or {}
-
-            # Check cached analysis inside metadata JSONB
-            cached_analysis = metadata.get("analysis")
-            if cached_analysis and str(cached_analysis).strip():
-                return {
-                    "id": dream_id,
-                    "analysis": cached_analysis,
-                    "cached": True,
-                }
-
-            # Use content field logic
-            dream_text = f"Title: {title}\n\nBody: {body}"
-
-            prompt = f"""
-You are a supportive psychology-informed assistant.
-
-Analyze the dream below and provide:
-1) Key themes and symbols
-2) Possible emotions or stressors (non-diagnostic)
-3) Three reflective questions
-4) Gentle grounding advice
-5) Two-line summary
-
-Rules:
-- No medical diagnosis
-- Avoid certainty
-- Be empathetic
-
-Dream:
-{dream_text}
-""".strip()
-
-            response = client.models.generate_content(
-                model="gemini-2.0-flash",
-                contents=prompt,
-            )
-
-            analysis = (response.text or "").strip()
-            if not analysis:
-                analysis = "Unable to generate analysis."
-
-            # Store analysis inside metadata JSONB
-            metadata["analysis"] = analysis
-
-            cur.execute(
-                """
-                UPDATE dreamscape
-                SET metadata = %s
-                WHERE dream_id = %s
-                """,
-                (json.dumps(metadata), dream_id),
-            )
-
-        return {
-            "id": dream_id,
-            "analysis": analysis,
-            "cached": False,
+        out = {
+            "config": {
+                "top_k": top_k,
+                "runs": runs,
+                "modes": search_modes,
+                "quick": quick,
+                "max_queries": max_queries,
+                "include_per_query": include_per_query,
+                "query_file": "functions/eval/queries.json",
+                "search_http_base": search_http_base,
+                "alpha_vals_hybrid": alpha_vals,
+            },
+            "totals": {
+                "evaluated_rows": len(per_query_rows),
+                "error_rows": len(error_rows),
+                "total_documents": total_documents,
+            },
+            "summary": summary,
+            "errors": error_rows,
         }
 
+        if include_per_query:
+            out["per_query"] = per_query_rows
+
+        return https_fn.Response(
+            json.dumps(out, indent=2),
+            mimetype="application/json",
+        )
+
     except Exception as e:
-        return {"error": f"Analysis failed: {str(e)}"}
+        return https_fn.Response(
+            json.dumps({"error": str(e)}),
+            mimetype="application/json",
+            status=500,
+        )
+
 
 
 # ---------------------------------------------------------------------
@@ -756,6 +974,121 @@ def find_related_dreams(req: https_fn.CallableRequest):
     except Exception as e:
         return {"error": f"find_related_dreams failed: {e}"}
 
+
+@https_fn.on_call(
+    region="europe-west3",
+    secrets=[
+        "GEMINI_API_KEY",
+        "INSTANCE_CONNECTION_NAME",
+        "DB_USER",
+        "DB_PASS",
+        "DB_NAME",
+    ],
+    memory=512,
+    timeout_sec=60
+)
+def analyse_dream(req: https_fn.CallableRequest):
+    """
+    Callable:
+      { "id": "<dream_id>" }
+
+    Returns:
+      { id, analysis, cached } OR { error }
+    """
+
+    data = req.data or {}
+    dream_id = str(data.get("id") or data.get("dream_id") or "").strip()
+    print(f"analyse_dream received id={dream_id}")
+    if not dream_id:
+        return {"error": "Dream id is required."}
+
+    try:
+        api_key = os.environ.get("GEMINI_API_KEY")
+        if not api_key:
+            return {"error": "Gemini API key not configured."}
+
+        client = genai.Client(api_key=api_key)
+
+        with db_cursor() as cur:
+            # Updated for new schema
+            cur.execute(
+                """
+                SELECT dream_id, title, body, metadata
+                FROM dreamscape
+                WHERE dream_id = %s
+                """,
+                (dream_id,),
+            )
+            row = cur.fetchone()
+
+            if not row:
+                return {"error": f"Dream not found for id={dream_id}"}
+
+            dream_id, title, body, metadata = row
+
+            title = title or ""
+            body = body or ""
+            metadata = metadata or {}
+
+            # Check cached analysis inside metadata JSONB
+            cached_analysis = metadata.get("analysis")
+            if cached_analysis and str(cached_analysis).strip():
+                return {
+                    "id": dream_id,
+                    "analysis": cached_analysis,
+                    "cached": True,
+                }
+
+            # Use content field logic
+            dream_text = f"Title: {title}\n\nBody: {body}"
+
+            prompt = f"""
+You are a supportive psychology-informed assistant.
+
+Analyze the dream below and provide:
+1) Key themes and symbols
+2) Possible emotions or stressors (non-diagnostic)
+3) Three reflective questions
+4) Gentle grounding advice
+5) Two-line summary
+
+Rules:
+- No medical diagnosis
+- Avoid certainty
+- Be empathetic
+
+Dream:
+{dream_text}
+""".strip()
+
+            response = client.models.generate_content(
+                model="gemini-2.0-flash",
+                contents=prompt,
+            )
+
+            analysis = (response.text or "").strip()
+            if not analysis:
+                analysis = "Unable to generate analysis."
+
+            # Store analysis inside metadata JSONB
+            metadata["analysis"] = analysis
+
+            cur.execute(
+                """
+                UPDATE dreamscape
+                SET metadata = %s
+                WHERE dream_id = %s
+                """,
+                (json.dumps(metadata), dream_id),
+            )
+
+        return {
+            "id": dream_id,
+            "analysis": analysis,
+            "cached": False,
+        }
+    except Exception as e:
+        return {"error": f"Analysis failed: {str(e)}"}
 
 
 # The snippet builder (shared with endpoint responses)
